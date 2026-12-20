@@ -1,0 +1,810 @@
+(() => {
+  const canvas = document.getElementById("gameCanvas");
+  const ctx = canvas.getContext("2d");
+
+  const WIDTH = 1200;
+  const HEIGHT = 720;
+
+  // UI Elements
+  const startMenu = document.getElementById("startMenu");
+  const levelOverlay = document.getElementById("levelOverlay");
+  const hud = document.getElementById("hud");
+  const playBtn = document.getElementById("playBtn");
+  const restartBtn = document.getElementById("restartBtn");
+  const menuBtn = document.getElementById("menuBtn");
+  const nextLevelBtn = document.getElementById("nextLevelBtn");
+  const replayBtn = document.getElementById("replayBtn");
+  const levelLabel = document.getElementById("levelLabel");
+  const shardsLabel = document.getElementById("shardsLabel");
+  const overlayEyebrow = document.getElementById("overlayEyebrow");
+  const overlayTitle = document.getElementById("overlayTitle");
+  const overlayDesc = document.getElementById("overlayDesc");
+
+  // Physics Constants
+  const GRAVITY = 1850;
+  const MAX_FALL_SPEED = 980;
+  const MOVE_ACCEL = 2600;
+  const AIR_ACCEL = 1900;
+  const FRICTION = 2200;
+  const MAX_SPEED = 310;
+  const JUMP_VELOCITY = -670;
+  const COYOTE_TIME = 0.1;
+  const JUMP_BUFFER = 0.1;
+
+  // Game State
+  let gameState = "MENU"; // MENU, PLAYING, LEVEL_COMPLETE
+  let currentLevelIndex = 0;
+  let lastTime = 0;
+  let elapsedTime = 0;
+
+  // Input State
+  const keys = {
+    left: false,
+    right: false,
+    jump: false,
+    jumpPressed: false,
+  };
+
+  // Particles
+  let particles = [];
+  let ambientMotes = [];
+
+  function initAmbientMotes() {
+    ambientMotes = [];
+    for (let i = 0; i < 42; i++) {
+      ambientMotes.push({
+        x: Math.random() * WIDTH,
+        y: Math.random() * HEIGHT,
+        r: 1 + Math.random() * 2,
+        vy: -8 - Math.random() * 14,
+        vx: (Math.random() - 0.5) * 8,
+        alpha: 0.15 + Math.random() * 0.4,
+      });
+    }
+  }
+
+  function spawnDust(x, y, count = 6, color = "rgba(245, 230, 200, 0.7)") {
+    for (let i = 0; i < count; i++) {
+      particles.push({
+        x: x + (Math.random() - 0.5) * 14,
+        y: y + (Math.random() - 0.5) * 6,
+        vx: (Math.random() - 0.5) * 90,
+        vy: -20 - Math.random() * 60,
+        size: 2 + Math.random() * 3.5,
+        life: 0.35 + Math.random() * 0.25,
+        maxLife: 0.6,
+        color,
+      });
+    }
+  }
+
+  // Levels (Single-screen 1200x720, camera-free)
+  // Types: "stone" (carved scaffold), "wood" (timber platform)
+  const LEVELS = [
+    {
+      name: "I. The Lower Drum",
+      spawn: { x: 80, y: 560 },
+      goal: { x: 1085, y: 155, w: 46, h: 64 },
+      platforms: [
+        // Starting stone pier
+        { x: 30, y: 620, w: 220, h: 100, type: "stone" },
+        // Timber bridge over first chasm
+        { x: 310, y: 575, w: 150, h: 22, type: "wood" },
+        // Mid stone scaffold
+        { x: 520, y: 520, w: 180, h: 200, type: "stone" },
+        // Stepping wood platforms
+        { x: 760, y: 455, w: 130, h: 22, type: "wood" },
+        { x: 940, y: 390, w: 150, h: 22, type: "wood" },
+        // Upper stone gallery
+        { x: 730, y: 310, w: 170, h: 30, type: "stone" },
+        { x: 480, y: 265, w: 180, h: 22, type: "wood" },
+        { x: 720, y: 200, w: 140, h: 22, type: "wood" },
+        // Goal stone pedestal
+        { x: 970, y: 219, w: 200, h: 34, type: "stone" },
+      ],
+      compasses: [
+        { x: 385, y: 530, collected: false },
+        { x: 815, y: 265, collected: false },
+        { x: 570, y: 220, collected: false },
+      ],
+    },
+    {
+      name: "II. The Ribbed Vault",
+      spawn: { x: 70, y: 560 },
+      goal: { x: 1075, y: 120, w: 46, h: 64 },
+      platforms: [
+        { x: 20, y: 620, w: 160, h: 100, type: "stone" },
+        { x: 245, y: 560, w: 115, h: 22, type: "wood" },
+        { x: 430, y: 495, w: 120, h: 22, type: "wood" },
+        { x: 620, y: 560, w: 160, h: 160, type: "stone" },
+        { x: 850, y: 485, w: 130, h: 22, type: "wood" },
+        { x: 1020, y: 410, w: 140, h: 28, type: "stone" },
+        { x: 820, y: 330, w: 130, h: 22, type: "wood" },
+        { x: 600, y: 270, w: 150, h: 28, type: "stone" },
+        { x: 390, y: 220, w: 130, h: 22, type: "wood" },
+        { x: 600, y: 155, w: 130, h: 22, type: "wood" },
+        { x: 810, y: 184, w: 120, h: 22, type: "wood" },
+        { x: 990, y: 184, w: 170, h: 34, type: "stone" },
+      ],
+      compasses: [
+        { x: 490, y: 450, collected: false },
+        { x: 1090, y: 365, collected: false },
+        { x: 455, y: 175, collected: false },
+      ],
+    },
+    {
+      name: "III. The Lantern Crown",
+      spawn: { x: 80, y: 560 },
+      goal: { x: 577, y: 86, w: 46, h: 64 },
+      platforms: [
+        { x: 30, y: 620, w: 150, h: 100, type: "stone" },
+        { x: 255, y: 555, w: 110, h: 22, type: "wood" },
+        { x: 110, y: 470, w: 120, h: 22, type: "wood" },
+        { x: 300, y: 400, w: 130, h: 26, type: "stone" },
+        { x: 510, y: 450, w: 110, h: 22, type: "wood" },
+        { x: 700, y: 390, w: 120, h: 22, type: "wood" },
+        { x: 900, y: 455, w: 150, h: 265, type: "stone" },
+        { x: 960, y: 345, w: 120, h: 22, type: "wood" },
+        { x: 770, y: 270, w: 130, h: 22, type: "wood" },
+        { x: 560, y: 220, w: 130, h: 22, type: "wood" },
+        { x: 340, y: 210, w: 130, h: 26, type: "stone" },
+        { x: 495, y: 150, w: 210, h: 32, type: "stone" },
+      ],
+      compasses: [
+        { x: 170, y: 425, collected: false },
+        { x: 975, y: 410, collected: false },
+        { x: 405, y: 165, collected: false },
+      ],
+    },
+  ];
+
+  let activeLevel = null;
+
+  // Player Object
+  const player = {
+    x: 80,
+    y: 560,
+    w: 28,
+    h: 46,
+    vx: 0,
+    vy: 0,
+    facing: 1, // 1 right, -1 left
+    onGround: false,
+    coyoteTimer: 0,
+    jumpBufferTimer: 0,
+    animState: "idle", // idle, walk, jump
+    animTimer: 0,
+    squashX: 1,
+    squashY: 1,
+  };
+
+  function loadLevel(index) {
+    currentLevelIndex = index;
+    const template = LEVELS[index];
+    activeLevel = {
+      name: template.name,
+      spawn: { ...template.spawn },
+      goal: { ...template.goal },
+      platforms: template.platforms.map((p) => ({ ...p })),
+      compasses: template.compasses.map((c) => ({ ...c, collected: false })),
+    };
+    resetPlayer();
+    updateHUD();
+  }
+
+  function resetPlayer() {
+    player.x = activeLevel.spawn.x;
+    player.y = activeLevel.spawn.y;
+    player.vx = 0;
+    player.vy = 0;
+    player.facing = 1;
+    player.onGround = false;
+    player.coyoteTimer = 0;
+    player.jumpBufferTimer = 0;
+    player.animState = "idle";
+    player.squashX = 1;
+    player.squashY = 1;
+    spawnDust(player.x + player.w / 2, player.y + player.h, 10, "rgba(212, 175, 55, 0.75)");
+  }
+
+  function updateHUD() {
+    levelLabel.textContent = activeLevel.name;
+    const collected = activeLevel.compasses.filter((c) => c.collected).length;
+    shardsLabel.textContent = `Compasses: ${collected} / ${activeLevel.compasses.length}`;
+  }
+
+  // Input Listeners
+  window.addEventListener("keydown", (e) => {
+    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
+      e.preventDefault();
+    }
+
+    if (e.code === "ArrowLeft" || e.code === "KeyA") keys.left = true;
+    if (e.code === "ArrowRight" || e.code === "KeyD") keys.right = true;
+    if (e.code === "ArrowUp" || e.code === "KeyW" || e.code === "Space") {
+      if (!keys.jump) {
+        keys.jumpPressed = true;
+      }
+      keys.jump = true;
+    }
+    if (e.code === "KeyR" && gameState === "PLAYING") {
+      loadLevel(currentLevelIndex);
+    }
+  });
+
+  window.addEventListener("keyup", (e) => {
+    if (e.code === "ArrowLeft" || e.code === "KeyA") keys.left = false;
+    if (e.code === "ArrowRight" || e.code === "KeyD") keys.right = false;
+    if (e.code === "ArrowUp" || e.code === "KeyW" || e.code === "Space") {
+      keys.jump = false;
+    }
+  });
+
+  // UI Button Listeners
+  playBtn.addEventListener("click", () => {
+    startMenu.classList.add("hidden");
+    hud.classList.remove("hidden");
+    gameState = "PLAYING";
+    loadLevel(0);
+  });
+
+  restartBtn.addEventListener("click", () => {
+    if (gameState === "PLAYING") {
+      loadLevel(currentLevelIndex);
+    }
+  });
+
+  menuBtn.addEventListener("click", () => {
+    gameState = "MENU";
+    hud.classList.add("hidden");
+    levelOverlay.classList.add("hidden");
+    startMenu.classList.remove("hidden");
+  });
+
+  nextLevelBtn.addEventListener("click", () => {
+    levelOverlay.classList.add("hidden");
+    if (currentLevelIndex + 1 < LEVELS.length) {
+      loadLevel(currentLevelIndex + 1);
+      gameState = "PLAYING";
+    } else {
+      loadLevel(0);
+      gameState = "PLAYING";
+    }
+  });
+
+  replayBtn.addEventListener("click", () => {
+    levelOverlay.classList.add("hidden");
+    loadLevel(currentLevelIndex);
+    gameState = "PLAYING";
+  });
+
+  // AABB Overlap Helper
+  function rectsOverlap(a, b) {
+    return (
+      a.x < b.x + b.w &&
+      a.x + a.w > b.x &&
+      a.y < b.y + b.h &&
+      a.y + a.h > b.y
+    );
+  }
+
+  function update(dt) {
+    elapsedTime += dt;
+
+    // Update ambient dust motes
+    for (const m of ambientMotes) {
+      m.y += m.vy * dt;
+      m.x += m.vx * dt;
+      if (m.y < -10) {
+        m.y = HEIGHT + 10;
+        m.x = Math.random() * WIDTH;
+      }
+    }
+
+    // Update particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += 120 * dt;
+      p.life -= dt;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+
+    if (gameState !== "PLAYING" || !activeLevel) return;
+
+    // Horizontal Movement
+    const moveDir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+    const accel = player.onGround ? MOVE_ACCEL : AIR_ACCEL;
+
+    if (moveDir !== 0) {
+      player.vx += moveDir * accel * dt;
+      player.facing = moveDir;
+      if (Math.abs(player.vx) > MAX_SPEED) {
+        player.vx = moveDir * MAX_SPEED;
+      }
+    } else {
+      const decel = FRICTION * dt;
+      if (Math.abs(player.vx) <= decel) {
+        player.vx = 0;
+      } else {
+        player.vx -= Math.sign(player.vx) * decel;
+      }
+    }
+
+    // Coyote & Jump Buffer
+    if (player.onGround) {
+      player.coyoteTimer = COYOTE_TIME;
+    } else {
+      player.coyoteTimer = Math.max(0, player.coyoteTimer - dt);
+    }
+
+    if (keys.jumpPressed) {
+      player.jumpBufferTimer = JUMP_BUFFER;
+      keys.jumpPressed = false;
+    } else {
+      player.jumpBufferTimer = Math.max(0, player.jumpBufferTimer - dt);
+    }
+
+    if (player.jumpBufferTimer > 0 && player.coyoteTimer > 0) {
+      player.vy = JUMP_VELOCITY;
+      player.onGround = false;
+      player.coyoteTimer = 0;
+      player.jumpBufferTimer = 0;
+      player.squashX = 0.82;
+      player.squashY = 1.22;
+      spawnDust(player.x + player.w / 2, player.y + player.h, 7);
+    }
+
+    // Variable jump height
+    if (!keys.jump && player.vy < -220) {
+      player.vy += GRAVITY * 1.4 * dt;
+    }
+
+    // Apply Gravity
+    player.vy = Math.min(MAX_FALL_SPEED, player.vy + GRAVITY * dt);
+
+    // Move & Collide X
+    player.x += player.vx * dt;
+    if (player.x < 0) {
+      player.x = 0;
+      player.vx = 0;
+    } else if (player.x + player.w > WIDTH) {
+      player.x = WIDTH - player.w;
+      player.vx = 0;
+    }
+
+    for (const plat of activeLevel.platforms) {
+      if (rectsOverlap(player, plat)) {
+        if (player.vx > 0) {
+          player.x = plat.x - player.w;
+        } else if (player.vx < 0) {
+          player.x = plat.x + plat.w;
+        }
+        player.vx = 0;
+      }
+    }
+
+    // Move & Collide Y
+    const wasOnGround = player.onGround;
+    player.onGround = false;
+    player.y += player.vy * dt;
+
+    for (const plat of activeLevel.platforms) {
+      if (rectsOverlap(player, plat)) {
+        if (player.vy > 0) {
+          player.y = plat.y - player.h;
+          if (!wasOnGround && player.vy > 220) {
+            player.squashX = 1.22;
+            player.squashY = 0.8;
+            spawnDust(player.x + player.w / 2, player.y + player.h, 6);
+          }
+          player.vy = 0;
+          player.onGround = true;
+        } else if (player.vy < 0) {
+          player.y = plat.y + plat.h;
+          player.vy = 0;
+        }
+      }
+    }
+
+    // Recover squash & stretch
+    player.squashX += (1 - player.squashX) * Math.min(1, dt * 14);
+    player.squashY += (1 - player.squashY) * Math.min(1, dt * 14);
+
+    // Animation State
+    player.animTimer += dt;
+    if (!player.onGround) {
+      player.animState = "jump";
+    } else if (Math.abs(player.vx) > 25) {
+      player.animState = "walk";
+      if (Math.random() < dt * 8) {
+        spawnDust(player.x + player.w / 2, player.y + player.h, 1, "rgba(215, 198, 170, 0.45)");
+      }
+    } else {
+      player.animState = "idle";
+    }
+
+    // Chasm Respawn
+    if (player.y > HEIGHT + 45) {
+      resetPlayer();
+    }
+
+    // Collect Compasses
+    for (const c of activeLevel.compasses) {
+      if (!c.collected) {
+        const box = { x: c.x - 14, y: c.y - 14, w: 28, h: 28 };
+        if (rectsOverlap(player, box)) {
+          c.collected = true;
+          updateHUD();
+          spawnDust(c.x, c.y, 12, "rgba(243, 212, 120, 0.9)");
+        }
+      }
+    }
+
+    // Check Goal
+    if (rectsOverlap(player, activeLevel.goal)) {
+      gameState = "LEVEL_COMPLETE";
+      const collected = activeLevel.compasses.filter((c) => c.collected).length;
+      const total = activeLevel.compasses.length;
+
+      if (currentLevelIndex + 1 < LEVELS.length) {
+        overlayEyebrow.textContent = "Blueprint Complete";
+        overlayTitle.textContent = activeLevel.name;
+        overlayDesc.textContent = `Keystone set! Compasses gathered: ${collected} / ${total}.`;
+        nextLevelBtn.textContent = "Next Blueprint";
+      } else {
+        overlayEyebrow.textContent = "Grand Cupola Finished";
+        overlayTitle.textContent = "Master Architect";
+        overlayDesc.textContent = `You crowned the Renaissance dome! Compasses in final ascent: ${collected} / ${total}.`;
+        nextLevelBtn.textContent = "Play Again";
+      }
+      levelOverlay.classList.remove("hidden");
+    }
+  }
+
+  // ==================== RENDERING ====================
+
+  function drawBackground() {
+    // Warm Tuscan twilight sky
+    const sky = ctx.createLinearGradient(0, 0, 0, HEIGHT);
+    sky.addColorStop(0, "#191526");
+    sky.addColorStop(0.45, "#2f2438");
+    sky.addColorStop(0.82, "#593b3b");
+    sky.addColorStop(1, "#120e16");
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+    // Subtle architectural drafting grid
+    ctx.strokeStyle = "rgba(212, 175, 55, 0.05)";
+    ctx.lineWidth = 1;
+    for (let x = 0; x < WIDTH; x += 60) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, HEIGHT);
+      ctx.stroke();
+    }
+    for (let y = 0; y < HEIGHT; y += 60) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(WIDTH, y);
+      ctx.stroke();
+    }
+
+    // Grand Dome Ribs Silhouette in background
+    ctx.save();
+    ctx.strokeStyle = "rgba(245, 230, 200, 0.08)";
+    ctx.lineWidth = 3;
+    const cx = WIDTH / 2;
+    const baseY = HEIGHT - 40;
+    for (let i = -3; i <= 3; i++) {
+      ctx.beginPath();
+      ctx.moveTo(cx + i * 170, baseY);
+      ctx.quadraticCurveTo(cx + i * 145, 180, cx, 55);
+      ctx.stroke();
+    }
+
+    // Concentric oculus rings
+    ctx.strokeStyle = "rgba(212, 175, 55, 0.12)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(cx, 55, 110, 0, Math.PI, false);
+    ctx.stroke();
+    ctx.restore();
+
+    // Warm sunbeam / oculus glow
+    const glow = ctx.createRadialGradient(WIDTH / 2, 50, 20, WIDTH / 2, 220, 480);
+    glow.addColorStop(0, "rgba(243, 212, 120, 0.16)");
+    glow.addColorStop(1, "rgba(243, 212, 120, 0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+    // Ambient dust motes
+    for (const m of ambientMotes) {
+      ctx.fillStyle = `rgba(243, 212, 120, ${m.alpha})`;
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Deep Chasm abyssal mist at bottom
+    const chasm = ctx.createLinearGradient(0, HEIGHT - 95, 0, HEIGHT);
+    chasm.addColorStop(0, "rgba(10, 8, 14, 0)");
+    chasm.addColorStop(1, "rgba(8, 6, 12, 0.92)");
+    ctx.fillStyle = chasm;
+    ctx.fillRect(0, HEIGHT - 95, WIDTH, 95);
+  }
+
+  function drawPlatforms() {
+    if (!activeLevel) return;
+
+    for (const p of activeLevel.platforms) {
+      if (p.type === "stone") {
+        // Carved limestone scaffold
+        const grad = ctx.createLinearGradient(p.x, p.y, p.x, p.y + p.h);
+        grad.addColorStop(0, "#a89882");
+        grad.addColorStop(0.2, "#8c7c68");
+        grad.addColorStop(1, "#574b3e");
+        ctx.fillStyle = grad;
+        ctx.fillRect(p.x, p.y, p.w, p.h);
+
+        // Mortar block lines
+        ctx.strokeStyle = "rgba(35, 28, 22, 0.35)";
+        ctx.lineWidth = 1.5;
+        const rowH = 24;
+        for (let y = p.y + rowH; y < p.y + p.h; y += rowH) {
+          ctx.beginPath();
+          ctx.moveTo(p.x, y);
+          ctx.lineTo(p.x + p.w, y);
+          ctx.stroke();
+        }
+        for (let x = p.x + 40; x < p.x + p.w; x += 40) {
+          ctx.beginPath();
+          ctx.moveTo(x, p.y);
+          ctx.lineTo(x, p.y + Math.min(p.h, 48));
+          ctx.stroke();
+        }
+
+        // Golden cornice trim on top
+        ctx.fillStyle = "#d4af37";
+        ctx.fillRect(p.x, p.y, p.w, 4);
+        ctx.strokeStyle = "#3a2f24";
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(p.x, p.y, p.w, p.h);
+      } else {
+        // Wooden timber platform
+        ctx.fillStyle = "#7a4e2d";
+        ctx.fillRect(p.x, p.y, p.w, p.h);
+
+        // Top highlight
+        ctx.fillStyle = "#9c673e";
+        ctx.fillRect(p.x, p.y, p.w, 5);
+
+        // Wood grain & rivets
+        ctx.strokeStyle = "#462a16";
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(p.x, p.y, p.w, p.h);
+
+        ctx.fillStyle = "#d4af37";
+        ctx.beginPath();
+        ctx.arc(p.x + 10, p.y + p.h / 2, 2.5, 0, Math.PI * 2);
+        ctx.arc(p.x + p.w - 10, p.y + p.h / 2, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  function drawCompasses() {
+    if (!activeLevel) return;
+    for (const c of activeLevel.compasses) {
+      if (c.collected) continue;
+      const bob = Math.sin(elapsedTime * 3.5 + c.x * 0.02) * 5;
+      const cy = c.y + bob;
+
+      ctx.save();
+      ctx.translate(c.x, cy);
+
+      // Soft golden halo
+      const halo = ctx.createRadialGradient(0, 0, 2, 0, 0, 20);
+      halo.addColorStop(0, "rgba(243, 212, 120, 0.45)");
+      halo.addColorStop(1, "rgba(243, 212, 120, 0)");
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(0, 0, 20, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Golden drafting compass icon
+      ctx.strokeStyle = "#f3d478";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(0, -10);
+      ctx.lineTo(-8, 10);
+      ctx.moveTo(0, -10);
+      ctx.lineTo(8, 10);
+      ctx.stroke();
+
+      ctx.fillStyle = "#d4af37";
+      ctx.beginPath();
+      ctx.arc(0, -10, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  function drawGoal() {
+    if (!activeLevel) return;
+    const g = activeLevel.goal;
+    const cx = g.x + g.w / 2;
+    const cy = g.y + g.h / 2;
+
+    ctx.save();
+    // Glowing beacon
+    const pulse = 0.75 + Math.sin(elapsedTime * 3) * 0.25;
+    const beacon = ctx.createRadialGradient(cx, cy, 4, cx, cy, 52);
+    beacon.addColorStop(0, `rgba(243, 212, 120, ${0.45 * pulse})`);
+    beacon.addColorStop(1, "rgba(243, 212, 120, 0)");
+    ctx.fillStyle = beacon;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 52, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Stone pedestal base
+    ctx.fillStyle = "#7a6c59";
+    ctx.fillRect(g.x + 6, g.y + g.h - 14, g.w - 12, 14);
+    ctx.fillStyle = "#d4af37";
+    ctx.fillRect(g.x + 4, g.y + g.h - 16, g.w - 8, 3);
+
+    // Golden Theodolite / Keystone Crown
+    ctx.translate(cx, g.y + 24 + Math.sin(elapsedTime * 2.6) * 3);
+    ctx.fillStyle = "#f3d478";
+    ctx.strokeStyle = "#8a6614";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(0, -16);
+    ctx.lineTo(13, 2);
+    ctx.lineTo(0, 16);
+    ctx.lineTo(-13, 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawPlayer() {
+    if (gameState === "MENU") return;
+
+    const cx = player.x + player.w / 2;
+    const bottomY = player.y + player.h;
+
+    ctx.save();
+    ctx.translate(cx, bottomY);
+    ctx.scale(player.facing * player.squashX, player.squashY);
+
+    // Animation parameters
+    let bob = 0;
+    let legSwing = 0;
+    let armSwing = 0;
+    let capeAngle = 0;
+
+    if (player.animState === "idle") {
+      bob = Math.sin(player.animTimer * 3.2) * 1.5;
+      capeAngle = Math.sin(player.animTimer * 2.2) * 0.06;
+    } else if (player.animState === "walk") {
+      bob = Math.abs(Math.sin(player.animTimer * 12)) * -3;
+      legSwing = Math.sin(player.animTimer * 12) * 7;
+      armSwing = -Math.sin(player.animTimer * 12) * 6;
+      capeAngle = -0.18 + Math.sin(player.animTimer * 12) * 0.08;
+    } else if (player.animState === "jump") {
+      capeAngle = player.vy < 0 ? -0.35 : 0.15;
+    }
+
+    // Architect's Crimson/Burgundy Cape
+    ctx.save();
+    ctx.translate(-4, -32 + bob);
+    ctx.rotate(capeAngle);
+    ctx.fillStyle = "#8c2d38";
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(-13, 22);
+    ctx.lineTo(-3, 24);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Legs
+    ctx.strokeStyle = "#2b242c";
+    ctx.lineWidth = 5;
+    ctx.lineCap = "round";
+    if (player.animState === "jump") {
+      // Tucked knees
+      ctx.beginPath();
+      ctx.moveTo(-4, -14);
+      ctx.lineTo(-7, -5);
+      ctx.moveTo(4, -14);
+      ctx.lineTo(8, -7);
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(-4, -14 + bob * 0.3);
+      ctx.lineTo(-4 - legSwing, -2);
+      ctx.moveTo(4, -14 + bob * 0.3);
+      ctx.lineTo(4 + legSwing, -2);
+      ctx.stroke();
+    }
+
+    // Tunic / Torso
+    ctx.fillStyle = "#d8c8ad";
+    ctx.fillRect(-9, -34 + bob, 18, 21);
+    // Golden sash
+    ctx.fillStyle = "#d4af37";
+    ctx.fillRect(-9, -19 + bob, 18, 4);
+
+    // Head
+    ctx.fillStyle = "#f0d2b6";
+    ctx.beginPath();
+    ctx.arc(0, -40 + bob, 7.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Renaissance Architect Beret
+    ctx.fillStyle = "#6e222b";
+    ctx.beginPath();
+    ctx.ellipse(0, -46 + bob, 10, 4.5, -0.1, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Eye
+    ctx.fillStyle = "#1f181c";
+    ctx.beginPath();
+    ctx.arc(3.5, -40.5 + bob, 1.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Arm + Brass Theodolite
+    ctx.strokeStyle = "#c9b697";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(2, -30 + bob);
+    ctx.lineTo(8 + armSwing * 0.5, -21 + bob);
+    ctx.stroke();
+
+    ctx.fillStyle = "#f3d478";
+    ctx.beginPath();
+    ctx.arc(10 + armSwing * 0.5, -21 + bob, 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawParticles() {
+    for (const p of particles) {
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function render() {
+    drawBackground();
+    drawPlatforms();
+    drawCompasses();
+    drawGoal();
+    drawPlayer();
+    drawParticles();
+  }
+
+  function loop(timestamp) {
+    if (!lastTime) lastTime = timestamp;
+    const dt = Math.min(0.033, (timestamp - lastTime) / 1000);
+    lastTime = timestamp;
+
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  // Initialize
+  initAmbientMotes();
+  loadLevel(0);
+  requestAnimationFrame(loop);
+})();
