@@ -172,8 +172,10 @@
     onGround: false,
     coyoteTimer: 0,
     jumpBufferTimer: 0,
-    animState: "idle", // idle, walk, jump
+    animState: "idle", // idle, walk, jump, fall, land
     animTimer: 0,
+    landingTimer: 0,
+    isFalling: false,
     squashX: 1,
     squashY: 1,
   };
@@ -318,7 +320,10 @@
     const accel = player.onGround ? MOVE_ACCEL : AIR_ACCEL;
 
     if (moveDir !== 0) {
-      player.vx += moveDir * accel * dt;
+      // Extra responsiveness when reversing direction
+      const reversing = player.vx !== 0 && Math.sign(player.vx) !== moveDir;
+      const turnMultiplier = reversing ? 1.8 : 1;
+      player.vx += moveDir * accel * turnMultiplier * dt;
       player.facing = moveDir;
       if (Math.abs(player.vx) > MAX_SPEED) {
         player.vx = moveDir * MAX_SPEED;
@@ -356,13 +361,16 @@
       spawnDust(player.x + player.w / 2, player.y + player.h, 7);
     }
 
-    // Variable jump height
+    // Variable jump height & apex hang-time for smoother platforming
+    const nearApex = !player.onGround && Math.abs(player.vy) < 95;
+    const gravityScale = nearApex ? 0.65 : 1;
+
     if (!keys.jump && player.vy < -220) {
-      player.vy += GRAVITY * 1.4 * dt;
+      player.vy += GRAVITY * 1.45 * dt;
     }
 
     // Apply Gravity
-    player.vy = Math.min(MAX_FALL_SPEED, player.vy + GRAVITY * dt);
+    player.vy = Math.min(MAX_FALL_SPEED, player.vy + GRAVITY * gravityScale * dt);
 
     // Move & Collide X
     player.x += player.vx * dt;
@@ -390,14 +398,21 @@
     player.onGround = false;
     player.y += player.vy * dt;
 
+    // Prevent jumping above top screen boundary
+    if (player.y < 0) {
+      player.y = 0;
+      if (player.vy < 0) player.vy = 0;
+    }
+
     for (const plat of activeLevel.platforms) {
       if (rectsOverlap(player, plat)) {
         if (player.vy > 0) {
           player.y = plat.y - player.h;
-          if (!wasOnGround && player.vy > 220) {
-            player.squashX = 1.22;
-            player.squashY = 0.8;
-            spawnDust(player.x + player.w / 2, player.y + player.h, 6);
+          if (!wasOnGround && player.vy > 180) {
+            player.squashX = 1.24;
+            player.squashY = 0.78;
+            player.landingTimer = 0.14;
+            spawnDust(player.x + player.w / 2, player.y + player.h, 7);
           }
           player.vy = 0;
           player.onGround = true;
@@ -408,6 +423,11 @@
       }
     }
 
+    player.isFalling = !player.onGround && player.vy > 0;
+    if (player.landingTimer > 0) {
+      player.landingTimer = Math.max(0, player.landingTimer - dt);
+    }
+
     // Recover squash & stretch
     player.squashX += (1 - player.squashX) * Math.min(1, dt * 14);
     player.squashY += (1 - player.squashY) * Math.min(1, dt * 14);
@@ -415,7 +435,9 @@
     // Animation State
     player.animTimer += dt;
     if (!player.onGround) {
-      player.animState = "jump";
+      player.animState = player.isFalling ? "fall" : "jump";
+    } else if (player.landingTimer > 0) {
+      player.animState = "land";
     } else if (Math.abs(player.vx) > 25) {
       player.animState = "walk";
       if (Math.random() < dt * 8) {
@@ -695,7 +717,14 @@
       armSwing = -Math.sin(player.animTimer * 12) * 6;
       capeAngle = -0.18 + Math.sin(player.animTimer * 12) * 0.08;
     } else if (player.animState === "jump") {
-      capeAngle = player.vy < 0 ? -0.35 : 0.15;
+      capeAngle = -0.35;
+      bob = -2;
+    } else if (player.animState === "fall") {
+      capeAngle = 0.25;
+      bob = 1;
+    } else if (player.animState === "land") {
+      bob = 4;
+      capeAngle = 0.08;
     }
 
     // Architect's Crimson/Burgundy Cape
@@ -716,12 +745,28 @@
     ctx.lineWidth = 5;
     ctx.lineCap = "round";
     if (player.animState === "jump") {
-      // Tucked knees
+      // Tucked knees while rising
       ctx.beginPath();
       ctx.moveTo(-4, -14);
       ctx.lineTo(-7, -5);
       ctx.moveTo(4, -14);
       ctx.lineTo(8, -7);
+      ctx.stroke();
+    } else if (player.animState === "fall") {
+      // Extended legs bracing for landing
+      ctx.beginPath();
+      ctx.moveTo(-4, -14);
+      ctx.lineTo(-6, -1);
+      ctx.moveTo(4, -14);
+      ctx.lineTo(6, -1);
+      ctx.stroke();
+    } else if (player.animState === "land") {
+      // Bent knees on impact
+      ctx.beginPath();
+      ctx.moveTo(-4, -11);
+      ctx.lineTo(-7, -2);
+      ctx.moveTo(4, -11);
+      ctx.lineTo(7, -2);
       ctx.stroke();
     } else {
       ctx.beginPath();
