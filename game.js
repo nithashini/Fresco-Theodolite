@@ -56,6 +56,8 @@
   };
 
   let tutorialStep = 0; // 0: move, 1: jump, 2: aim, 3: exit, 4: done
+  let theodoliteActive = false;
+  let alignedNode = null;
 
   // Particles
   let particles = [];
@@ -144,6 +146,7 @@
         { x: 1090, y: 365, collected: false },
         { x: 455, y: 175, collected: false },
       ],
+      targetNode: { x: 1090, y: 310, r: 22, activated: false, charge: 0 },
     },
     {
       name: "III. The Lantern Crown",
@@ -168,6 +171,7 @@
         { x: 975, y: 410, collected: false },
         { x: 405, y: 165, collected: false },
       ],
+      targetNode: { x: 975, y: 260, r: 22, activated: false, charge: 0 },
     },
   ];
 
@@ -205,6 +209,8 @@
       targetNode: template.targetNode ? { ...template.targetNode } : null,
     };
     tutorialStep = index === 0 ? 0 : 4;
+    theodoliteActive = false;
+    alignedNode = null;
     updateTutorialUI();
     resetPlayer();
     updateHUD();
@@ -227,7 +233,7 @@
       },
       {
         badge: "Step 3 of 4",
-        html: "Hold <strong>F</strong> or <strong>Right-Click</strong> and aim the <strong>Plaster-Mosaic Theodolite</strong> laser at the golden <strong>Target Node</strong>.",
+        html: "Press <strong>E</strong> to activate the <strong>Plaster-Mosaic Theodolite</strong>, then aim the laser at the golden <strong>Target Node</strong>.",
       },
       {
         badge: "Step 4 of 4",
@@ -273,6 +279,9 @@
         keys.jumpPressed = true;
       }
       keys.jump = true;
+    }
+    if (e.code === "KeyE" && gameState === "PLAYING") {
+      theodoliteActive = !theodoliteActive;
     }
     if (e.code === "KeyF" || e.code === "ShiftLeft") keys.aim = true;
     if (e.code === "KeyR" && gameState === "PLAYING") {
@@ -539,10 +548,11 @@
     }
 
     // Plaster-Mosaic Theodolite Laser Sight & Target Node
-    const isAiming = keys.aim || mouse.rightDown;
+    const isAiming = theodoliteActive || keys.aim || mouse.rightDown;
+    alignedNode = null;
     if (activeLevel.targetNode) {
       const node = activeLevel.targetNode;
-      if (isAiming && !node.activated) {
+      if (isAiming) {
         const originX = player.x + player.w / 2;
         const originY = player.y + 22;
         const dx = mouse.x - originX;
@@ -558,16 +568,19 @@
         const perpDist = Math.abs(tx * uy - ty * ux);
 
         if (proj > 0 && perpDist <= node.r + 6) {
-          node.charge = Math.min(1, node.charge + dt * 1.8);
-          if (node.charge >= 1) {
-            node.activated = true;
-            spawnDust(node.x, node.y, 18, "rgba(243, 212, 120, 0.95)");
-            if (currentLevelIndex === 0 && tutorialStep === 2) {
-              tutorialStep = 3;
-              updateTutorialUI();
+          alignedNode = node;
+          if (!node.activated) {
+            node.charge = Math.min(1, node.charge + dt * 1.8);
+            if (node.charge >= 1) {
+              node.activated = true;
+              spawnDust(node.x, node.y, 18, "rgba(243, 212, 120, 0.95)");
+              if (currentLevelIndex === 0 && tutorialStep === 2) {
+                tutorialStep = 3;
+                updateTutorialUI();
+              }
             }
           }
-        } else {
+        } else if (!node.activated) {
           node.charge = Math.max(0, node.charge - dt * 0.8);
         }
       }
@@ -1042,31 +1055,54 @@
   }
 
   function drawLaserSight() {
-    if (gameState !== "PLAYING" || (!keys.aim && !mouse.rightDown)) return;
+    const isAiming = theodoliteActive || keys.aim || mouse.rightDown;
+    if (gameState !== "PLAYING" || !isAiming) return;
     const ox = player.x + player.w / 2;
     const oy = player.y + 22;
     const dx = mouse.x - ox;
     const dy = mouse.y - oy;
+    const angle = Math.atan2(dy, dx);
     const len = Math.hypot(dx, dy) || 1;
     const endX = ox + (dx / len) * 900;
     const endY = oy + (dy / len) * 900;
+    const isAligned = Boolean(alignedNode);
 
     ctx.save();
-    ctx.strokeStyle = "rgba(255, 92, 64, 0.75)";
-    ctx.lineWidth = 2;
-    ctx.setLineDash([10, 6]);
+    // Rotating brass theodolite device at player
+    ctx.save();
+    ctx.translate(ox, oy);
+    ctx.rotate(angle);
+    ctx.fillStyle = "#d4af37";
+    ctx.fillRect(0, -3, 16, 6);
+    ctx.fillStyle = isAligned ? "#6ee7b7" : "#ff6b4a";
     ctx.beginPath();
-    ctx.moveTo(ox, oy);
+    ctx.arc(16, 0, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Laser aiming line
+    ctx.strokeStyle = isAligned ? "rgba(110, 231, 183, 0.9)" : "rgba(255, 92, 64, 0.78)";
+    ctx.lineWidth = isAligned ? 2.8 : 2;
+    ctx.setLineDash(isAligned ? [] : [10, 6]);
+    ctx.beginPath();
+    ctx.moveTo(ox + Math.cos(angle) * 16, oy + Math.sin(angle) * 16);
     ctx.lineTo(endX, endY);
     ctx.stroke();
     ctx.setLineDash([]);
 
     // Reticle at cursor
-    ctx.strokeStyle = "#f3d478";
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = isAligned ? "#6ee7b7" : "#f3d478";
+    ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.arc(mouse.x, mouse.y, 8, 0, Math.PI * 2);
+    ctx.arc(mouse.x, mouse.y, isAligned ? 11 : 8, 0, Math.PI * 2);
     ctx.stroke();
+
+    if (isAligned) {
+      ctx.fillStyle = "#6ee7b7";
+      ctx.font = "bold 11px Cinzel, serif";
+      ctx.textAlign = "center";
+      ctx.fillText("ALIGNED", mouse.x, mouse.y - 16);
+    }
     ctx.restore();
   }
 
