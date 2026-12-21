@@ -19,6 +19,9 @@
   const overlayEyebrow = document.getElementById("overlayEyebrow");
   const overlayTitle = document.getElementById("overlayTitle");
   const overlayDesc = document.getElementById("overlayDesc");
+  const tutorialPopup = document.getElementById("tutorialPopup");
+  const tutorialBadge = document.getElementById("tutorialBadge");
+  const tutorialText = document.getElementById("tutorialText");
 
   // Physics Constants
   const GRAVITY = 1850;
@@ -43,7 +46,16 @@
     right: false,
     jump: false,
     jumpPressed: false,
+    aim: false,
   };
+
+  const mouse = {
+    x: WIDTH / 2,
+    y: HEIGHT / 2,
+    rightDown: false,
+  };
+
+  let tutorialStep = 0; // 0: move, 1: jump, 2: aim, 3: exit, 4: done
 
   // Particles
   let particles = [];
@@ -107,6 +119,7 @@
         { x: 815, y: 265, collected: false },
         { x: 570, y: 220, collected: false },
       ],
+      targetNode: { x: 610, y: 390, r: 22, activated: false, charge: 0 },
     },
     {
       name: "II. The Ribbed Vault",
@@ -189,9 +202,41 @@
       goal: { ...template.goal },
       platforms: template.platforms.map((p) => ({ ...p })),
       compasses: template.compasses.map((c) => ({ ...c, collected: false })),
+      targetNode: template.targetNode ? { ...template.targetNode } : null,
     };
+    tutorialStep = index === 0 ? 0 : 4;
+    updateTutorialUI();
     resetPlayer();
     updateHUD();
+  }
+
+  function updateTutorialUI() {
+    if (currentLevelIndex !== 0 || gameState !== "PLAYING" || tutorialStep >= 4) {
+      tutorialPopup.classList.add("hidden");
+      return;
+    }
+    tutorialPopup.classList.remove("hidden");
+    const steps = [
+      {
+        badge: "Step 1 of 4",
+        html: "Use <strong>A / D</strong> or <strong>← / →</strong> to walk across the stone scaffold.",
+      },
+      {
+        badge: "Step 2 of 4",
+        html: "Press <strong>Space</strong> (or <strong>W / ↑</strong>) to jump over the chasm onto the wooden platform.",
+      },
+      {
+        badge: "Step 3 of 4",
+        html: "Hold <strong>F</strong> or <strong>Right-Click</strong> and aim the <strong>Plaster-Mosaic Theodolite</strong> laser at the golden <strong>Target Node</strong>.",
+      },
+      {
+        badge: "Step 4 of 4",
+        html: "Navigate the upper scaffolds and enter the <strong>Arched Exit Door</strong> to complete Level 1.",
+      },
+    ];
+    const current = steps[tutorialStep];
+    tutorialBadge.textContent = current.badge;
+    tutorialText.innerHTML = current.html;
   }
 
   function resetPlayer() {
@@ -229,6 +274,7 @@
       }
       keys.jump = true;
     }
+    if (e.code === "KeyF" || e.code === "ShiftLeft") keys.aim = true;
     if (e.code === "KeyR" && gameState === "PLAYING") {
       loadLevel(currentLevelIndex);
     }
@@ -240,7 +286,24 @@
     if (e.code === "ArrowUp" || e.code === "KeyW" || e.code === "Space") {
       keys.jump = false;
     }
+    if (e.code === "KeyF" || e.code === "ShiftLeft") keys.aim = false;
   });
+
+  canvas.addEventListener("mousemove", (e) => {
+    const rect = canvas.getBoundingClientRect();
+    mouse.x = ((e.clientX - rect.left) / rect.width) * WIDTH;
+    mouse.y = ((e.clientY - rect.top) / rect.height) * HEIGHT;
+  });
+
+  canvas.addEventListener("mousedown", (e) => {
+    if (e.button === 2) mouse.rightDown = true;
+  });
+
+  window.addEventListener("mouseup", (e) => {
+    if (e.button === 2) mouse.rightDown = false;
+  });
+
+  canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 
   // UI Button Listeners
   playBtn.addEventListener("click", () => {
@@ -259,6 +322,7 @@
   menuBtn.addEventListener("click", () => {
     gameState = "MENU";
     hud.classList.add("hidden");
+    tutorialPopup.classList.add("hidden");
     levelOverlay.classList.add("hidden");
     startMenu.classList.remove("hidden");
   });
@@ -337,6 +401,12 @@
       }
     }
 
+    // Tutorial Step 0: Move left/right
+    if (currentLevelIndex === 0 && tutorialStep === 0 && Math.abs(player.vx) > 40) {
+      tutorialStep = 1;
+      updateTutorialUI();
+    }
+
     // Coyote & Jump Buffer
     if (player.onGround) {
       player.coyoteTimer = COYOTE_TIME;
@@ -359,6 +429,10 @@
       player.squashX = 0.82;
       player.squashY = 1.22;
       spawnDust(player.x + player.w / 2, player.y + player.h, 7);
+      if (currentLevelIndex === 0 && tutorialStep === 1) {
+        tutorialStep = 2;
+        updateTutorialUI();
+      }
     }
 
     // Variable jump height & apex hang-time for smoother platforming
@@ -464,9 +538,46 @@
       }
     }
 
+    // Plaster-Mosaic Theodolite Laser Sight & Target Node
+    const isAiming = keys.aim || mouse.rightDown;
+    if (activeLevel.targetNode) {
+      const node = activeLevel.targetNode;
+      if (isAiming && !node.activated) {
+        const originX = player.x + player.w / 2;
+        const originY = player.y + 22;
+        const dx = mouse.x - originX;
+        const dy = mouse.y - originY;
+        const len = Math.hypot(dx, dy) || 1;
+        const ux = dx / len;
+        const uy = dy / len;
+
+        // Distance from ray to targetNode center
+        const tx = node.x - originX;
+        const ty = node.y - originY;
+        const proj = tx * ux + ty * uy;
+        const perpDist = Math.abs(tx * uy - ty * ux);
+
+        if (proj > 0 && perpDist <= node.r + 6) {
+          node.charge = Math.min(1, node.charge + dt * 1.8);
+          if (node.charge >= 1) {
+            node.activated = true;
+            spawnDust(node.x, node.y, 18, "rgba(243, 212, 120, 0.95)");
+            if (currentLevelIndex === 0 && tutorialStep === 2) {
+              tutorialStep = 3;
+              updateTutorialUI();
+            }
+          }
+        } else {
+          node.charge = Math.max(0, node.charge - dt * 0.8);
+        }
+      }
+    }
+
     // Check Goal
     if (rectsOverlap(player, activeLevel.goal)) {
       gameState = "LEVEL_COMPLETE";
+      tutorialStep = 4;
+      updateTutorialUI();
       const collected = activeLevel.compasses.filter((c) => c.collected).length;
       const total = activeLevel.compasses.length;
 
@@ -474,7 +585,7 @@
         overlayEyebrow.textContent = "Blueprint Complete";
         overlayTitle.textContent = activeLevel.name;
         overlayDesc.textContent = `Keystone set! Compasses gathered: ${collected} / ${total}.`;
-        nextLevelBtn.textContent = "Next Blueprint";
+        nextLevelBtn.textContent = "Continue";
       } else {
         overlayEyebrow.textContent = "Grand Cupola Finished";
         overlayTitle.textContent = "Master Architect";
@@ -883,12 +994,90 @@
     ctx.globalAlpha = 1;
   }
 
+  function drawTargetNode() {
+    if (!activeLevel || !activeLevel.targetNode) return;
+    const node = activeLevel.targetNode;
+
+    ctx.save();
+    ctx.translate(node.x, node.y);
+
+    // Outer mosaic ring
+    ctx.strokeStyle = node.activated ? "#f3d478" : "rgba(212, 175, 55, 0.55)";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, node.r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Charge progress arc
+    if (node.charge > 0 && !node.activated) {
+      ctx.strokeStyle = "#ff6b4a";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, 0, node.r + 5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * node.charge);
+      ctx.stroke();
+    }
+
+    // Inner plaster-mosaic medallion
+    ctx.fillStyle = node.activated ? "#f3d478" : "#8c2d38";
+    ctx.beginPath();
+    ctx.moveTo(0, -12);
+    ctx.lineTo(12, 0);
+    ctx.lineTo(0, 12);
+    ctx.lineTo(-12, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    // Visual demonstration beam when activated
+    if (node.activated) {
+      ctx.strokeStyle = "rgba(243, 212, 120, 0.45)";
+      ctx.setLineDash([6, 6]);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(activeLevel.goal.x + 23 - node.x, activeLevel.goal.y + 32 - node.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.restore();
+  }
+
+  function drawLaserSight() {
+    if (gameState !== "PLAYING" || (!keys.aim && !mouse.rightDown)) return;
+    const ox = player.x + player.w / 2;
+    const oy = player.y + 22;
+    const dx = mouse.x - ox;
+    const dy = mouse.y - oy;
+    const len = Math.hypot(dx, dy) || 1;
+    const endX = ox + (dx / len) * 900;
+    const endY = oy + (dy / len) * 900;
+
+    ctx.save();
+    ctx.strokeStyle = "rgba(255, 92, 64, 0.75)";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([10, 6]);
+    ctx.beginPath();
+    ctx.moveTo(ox, oy);
+    ctx.lineTo(endX, endY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Reticle at cursor
+    ctx.strokeStyle = "#f3d478";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(mouse.x, mouse.y, 8, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function render() {
     drawBackground();
     drawArchitecture();
     drawPlatforms();
     drawCompasses();
+    drawTargetNode();
     drawGoal();
+    drawLaserSight();
     drawPlayer();
     drawParticles();
   }
