@@ -400,6 +400,7 @@
       swingingBeams: [
         { pivotX: 600, pivotY: 210, length: 130, maxAngle: 0.55, speed: 2.1, beamW: 36, beamH: 20 },
       ],
+      boss: { name: "The Plaster Guardian", maxHp: 3, x: 600, y: 215 },
     },
   ];
 
@@ -448,6 +449,19 @@
       gates: (template.gates || []).map((gate) => ({ ...gate, openProgress: 0 })),
       plasterZones: (template.plasterZones || []).map((z) => ({ ...z })),
       checkpoints: (template.checkpoints || []).map((cp) => ({ ...cp, activated: false })),
+      boss: template.boss
+        ? {
+            name: template.boss.name,
+            x: template.boss.x,
+            y: template.boss.y,
+            hp: template.boss.maxHp,
+            maxHp: template.boss.maxHp,
+            state: "idle", // idle, telegraph, stunned, defeated
+            timer: 3.0,
+            attackType: 0,
+            hitFlash: 0,
+          }
+        : null,
       movingPlatforms: (template.movingPlatforms || []).map((m) => ({
         ...m,
         x: m.startX,
@@ -780,6 +794,77 @@
     }
   }
 
+  function updateBoss(dt) {
+    const boss = activeLevel.boss;
+    if (!boss || boss.state === "defeated") return;
+
+    if (boss.hitFlash > 0) boss.hitFlash = Math.max(0, boss.hitFlash - dt);
+
+    // Expire temporary plaster hazards
+    for (let i = activeLevel.plasterZones.length - 1; i >= 0; i--) {
+      const z = activeLevel.plasterZones[i];
+      if (z.temporary) {
+        z.life -= dt;
+        if (z.life <= 0) activeLevel.plasterZones.splice(i, 1);
+      }
+    }
+
+    boss.timer -= dt;
+    if (boss.state === "stunned") {
+      if (boss.timer <= 0) {
+        boss.state = "idle";
+        boss.timer = 2.8;
+      }
+      return;
+    }
+
+    if (boss.state === "idle") {
+      if (boss.timer <= 0) {
+        boss.state = "telegraph";
+        boss.timer = 1.25;
+        boss.attackType = (boss.attackType + 1) % 3;
+        playTone(196, 0.22, "sawtooth", 0.09);
+      }
+    } else if (boss.state === "telegraph") {
+      if (boss.timer <= 0) {
+        // Execute telegraphed attack
+        if (boss.attackType === 0) {
+          // Temporary lime plaster hazard near player
+          activeLevel.plasterZones.push({
+            x: Math.max(40, Math.min(WIDTH - 120, player.x - 20)),
+            y: player.y + player.h - 6,
+            w: 75,
+            h: 10,
+            phase: "wet",
+            timer: 2.2,
+            temporary: true,
+            life: 5.0,
+          });
+          playTone(145, 0.28, "triangle", 0.11);
+        } else if (boss.attackType === 1) {
+          // Disrupt a timed laser bridge if one is active
+          const timed = activeLevel.bridges.find((b) => b.timeRemaining !== undefined);
+          if (timed) {
+            timed.timeRemaining = Math.min(timed.timeRemaining, 2.2);
+            playTone(260, 0.25, "sawtooth", 0.1);
+          }
+        } else {
+          // Trigger an unstable platform collapse
+          const unstable = activeLevel.platforms.find(
+            (p) => p.type === "unstable" && !p.collapsed && !p.triggered
+          );
+          if (unstable) {
+            unstable.triggered = true;
+            playTone(170, 0.2, "triangle", 0.11);
+          }
+        }
+        spawnDust(boss.x, boss.y, 14, "rgba(255, 160, 90, 0.85)");
+        boss.state = "idle";
+        boss.timer = 3.2;
+      }
+    }
+  }
+
   function update(dt) {
     elapsedTime += dt;
 
@@ -806,6 +891,7 @@
     if (gameState !== "PLAYING" || !activeLevel) return;
 
     updateMovingObjects(dt);
+    updateBoss(dt);
 
     // Carry player with moving platform they are standing on
     if (player.onGround && player.standingPlatform) {
@@ -1175,6 +1261,24 @@
               maxTime: connection.timeWindow,
             });
             activeLevel.bridgesBuilt++;
+            if (activeLevel.boss && activeLevel.boss.state !== "defeated") {
+              const targetHp = Math.max(0, activeLevel.boss.maxHp - Math.floor(activeLevel.bridgesBuilt / 3));
+              if (targetHp < activeLevel.boss.hp) {
+                activeLevel.boss.hp = targetHp;
+                activeLevel.boss.hitFlash = 0.7;
+                spawnDust(activeLevel.boss.x, activeLevel.boss.y, 26, "rgba(255, 220, 110, 0.95)");
+                if (activeLevel.boss.hp <= 0) {
+                  activeLevel.boss.state = "defeated";
+                  playTone(523.25, 0.3, "sine", 0.14);
+                  setTimeout(() => playTone(659.25, 0.3, "sine", 0.14), 100);
+                  setTimeout(() => playTone(783.99, 0.45, "sine", 0.15), 200);
+                } else {
+                  activeLevel.boss.state = "stunned";
+                  activeLevel.boss.timer = 2.2;
+                  playTone(130, 0.35, "sawtooth", 0.14);
+                }
+              }
+            }
             bridgeSuccessTimer = 2.6;
             updateHUD();
             playTone(523.25, 0.25, "sine", 0.12);
@@ -1692,6 +1796,67 @@
         ctx.fillText("!", block.x + block.w / 2, block.y + block.h / 2 + 6);
       }
     }
+  }
+
+  function drawBoss() {
+    const boss = activeLevel && activeLevel.boss;
+    if (!boss || boss.state === "defeated") return;
+
+    const bob = Math.sin(elapsedTime * 2.2) * 8;
+    const bx = boss.x;
+    const by = boss.y + bob;
+    const pulse = 0.5 + 0.5 * Math.sin(elapsedTime * 14);
+
+    // Protective barrier rings (1 per remaining HP)
+    for (let i = 0; i < boss.hp; i++) {
+      ctx.save();
+      ctx.strokeStyle = boss.state === "telegraph"
+        ? `rgba(255, 110, 64, ${0.45 + pulse * 0.45})`
+        : "rgba(212, 175, 55, 0.45)";
+      ctx.lineWidth = 3;
+      ctx.setLineDash([14, 10]);
+      ctx.beginPath();
+      ctx.arc(bx, by, 54 + i * 14, elapsedTime * (i % 2 === 0 ? 0.8 : -0.8), elapsedTime * (i % 2 === 0 ? 0.8 : -0.8) + Math.PI * 1.6);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Guardian architectural body
+    ctx.save();
+    ctx.fillStyle = boss.hitFlash > 0 ? "#fff2c6" : "#b8a892";
+    ctx.strokeStyle = boss.state === "telegraph" ? "#ff6b4a" : "#3a3026";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(bx, by - 42);
+    ctx.lineTo(bx + 36, by - 12);
+    ctx.lineTo(bx + 24, by + 38);
+    ctx.lineTo(bx - 24, by + 38);
+    ctx.lineTo(bx - 36, by - 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing eyes
+    ctx.fillStyle = boss.state === "telegraph" ? "#ff5232" : "#ffd54f";
+    ctx.fillRect(bx - 16, by - 10, 10, 6);
+    ctx.fillRect(bx + 6, by - 10, 10, 6);
+    ctx.restore();
+
+    // Boss Health Bar at top center
+    const barW = 240;
+    const barX = WIDTH / 2 - barW / 2;
+    const barY = 18;
+    ctx.fillStyle = "rgba(18, 14, 24, 0.82)";
+    ctx.fillRect(barX - 4, barY - 4, barW + 8, 22);
+    ctx.fillStyle = "#d4af37";
+    ctx.fillRect(barX, barY, (barW * boss.hp) / boss.maxHp, 14);
+    ctx.strokeStyle = "rgba(255, 224, 140, 0.6)";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(barX, barY, barW, 14);
+    ctx.fillStyle = "#f5e6c8";
+    ctx.font = "bold 11px Cinzel, serif";
+    ctx.textAlign = "center";
+    ctx.fillText(boss.name.toUpperCase(), WIDTH / 2, barY + 30);
   }
 
   function drawCheckpoints() {
@@ -2264,6 +2429,7 @@
     drawMovingObjects();
     drawCheckpoints();
     drawTimedBridgeTimers();
+    drawBoss();
     drawLaserBridges();
     drawPlasterZones();
     drawCompasses();
