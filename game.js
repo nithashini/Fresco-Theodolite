@@ -17,6 +17,7 @@
   const levelLabel = document.getElementById("levelLabel");
   const shardsLabel = document.getElementById("shardsLabel");
   const bridgesLabel = document.getElementById("bridgesLabel");
+  const networkLabel = document.getElementById("networkLabel");
   const livesLabel = document.getElementById("livesLabel");
   const timerLabel = document.getElementById("timerLabel");
   const overlayEyebrow = document.getElementById("overlayEyebrow");
@@ -216,6 +217,20 @@
         { x: 520, y: 460, r: 22, activated: false, charge: 0 },
         { x: 800, y: 460, r: 22, activated: false, charge: 0 },
         { x: 1030, y: 460, r: 22, activated: false, charge: 0 },
+        { x: 700, y: 270, r: 22, activated: false, charge: 0 },
+        { x: 600, y: 150, r: 22, activated: false, charge: 0 },
+      ],
+      connections: [
+        { from: 0, to: 1 },
+        { from: 1, to: 2 },
+        { from: 2, to: 3 },
+        { from: 2, to: 4 },
+        { from: 4, to: 5 },
+      ],
+      gates: [
+        { x: 390, y: 420, w: 24, h: 40, requiredConnections: [[0, 1]] },
+        { x: 900, y: 420, w: 24, h: 40, requiredConnections: [[2, 3]] },
+        { x: 570, y: 106, w: 60, h: 44, requiredConnections: [[2, 4], [4, 5]] },
       ],
       plasterZones: [
         { x: 485, y: 452, w: 65, h: 10, phase: "wet", timer: 3.0 },
@@ -261,9 +276,15 @@
       })),
       compasses: template.compasses.map((c) => ({ ...c, collected: false })),
       viaductNodes: template.viaductNodes.map((n) => ({ ...n, activated: false, charge: 0 })),
+      connections: (template.connections || template.viaductNodes.slice(1).map((_, index) => ({
+        from: index,
+        to: index + 1,
+      }))).map((connection) => ({ ...connection, built: false })),
+      bridges: [],
+      gates: (template.gates || []).map((gate) => ({ ...gate, openProgress: 0 })),
       plasterZones: (template.plasterZones || []).map((z) => ({ ...z })),
       bridgesBuilt: 0,
-      totalBridges: template.viaductNodes.length - 1,
+      totalBridges: (template.connections || template.viaductNodes.slice(1)).length,
     };
     tutorialStep = index === 0 ? 0 : 4;
     theodoliteActive = false;
@@ -294,7 +315,7 @@
       },
       {
         badge: "Step 3 of 4",
-        html: "Press <strong>E</strong> to activate the <strong>Plaster-Mosaic Theodolite</strong>, then aim the laser at the golden <strong>Target Node</strong>.",
+        html: "Press <strong>E</strong>, charge both golden nodes, then align the laser through both to form a bridge.",
       },
       {
         badge: "Step 4 of 4",
@@ -332,6 +353,8 @@
     const collected = activeLevel.compasses.filter((c) => c.collected).length;
     shardsLabel.textContent = `Compasses: ${collected} / ${activeLevel.compasses.length}`;
     bridgesLabel.textContent = `Bridges: ${activeLevel.bridgesBuilt} / ${activeLevel.totalBridges}`;
+    const activeNodes = activeLevel.viaductNodes.filter((node) => node.activated).length;
+    networkLabel.textContent = `Nodes: ${activeNodes} / ${activeLevel.viaductNodes.length} · Links: ${activeLevel.bridgesBuilt} / ${activeLevel.totalBridges}`;
     livesLabel.textContent = `Lives: ${lives}`;
     timerLabel.textContent = formatTime(levelTimer);
   }
@@ -430,6 +453,20 @@
       a.x + a.w > b.x &&
       a.y < b.y + b.h &&
       a.y + a.h > b.y
+    );
+  }
+
+  function hasBuiltConnection(level, from, to) {
+    return level.connections.some((connection) =>
+      connection.built &&
+      ((connection.from === from && connection.to === to) ||
+        (connection.from === to && connection.to === from))
+    );
+  }
+
+  function gateIsUnlocked(gate) {
+    return gate.requiredConnections.every(([from, to]) =>
+      hasBuiltConnection(activeLevel, from, to)
     );
   }
 
@@ -559,7 +596,9 @@
       player.vx = 0;
     }
 
-    for (const plat of activeLevel.platforms) {
+    const blockingRects = activeLevel.platforms.filter((plat) => !plat.collapsed)
+      .concat(activeLevel.gates.filter((gate) => gate.openProgress < 1));
+    for (const plat of blockingRects) {
       if (rectsOverlap(player, plat)) {
         if (player.vx > 0) {
           player.x = plat.x - player.w;
@@ -572,6 +611,7 @@
 
     // Move & Collide Y
     const wasOnGround = player.onGround;
+    const previousBottom = player.y + player.h;
     player.onGround = false;
     player.y += player.vy * dt;
 
@@ -581,8 +621,7 @@
       if (player.vy < 0) player.vy = 0;
     }
 
-    for (const plat of activeLevel.platforms) {
-      if (plat.collapsed) continue;
+    for (const plat of blockingRects) {
       if (rectsOverlap(player, plat)) {
         if (player.vy > 0) {
           player.y = plat.y - player.h;
@@ -601,6 +640,30 @@
         } else if (player.vy < 0) {
           player.y = plat.y + plat.h;
           player.vy = 0;
+        }
+      }
+    }
+
+    if (player.vy >= 0) {
+      const feetX = player.x + player.w / 2;
+      const currentBottom = player.y + player.h;
+      for (const bridge of activeLevel.bridges) {
+        const minX = Math.min(bridge.x1, bridge.x2);
+        const maxX = Math.max(bridge.x1, bridge.x2);
+        if (feetX < minX || feetX > maxX) continue;
+        const progress = (feetX - bridge.x1) / (bridge.x2 - bridge.x1);
+        const lineY = bridge.y1 + (bridge.y2 - bridge.y1) * progress;
+        const length = Math.hypot(bridge.x2 - bridge.x1, bridge.y2 - bridge.y1);
+        const surfaceY = lineY - (Math.abs(bridge.x2 - bridge.x1) / length) * 7;
+        const slopeStep = Math.abs(
+          ((bridge.y2 - bridge.y1) / (bridge.x2 - bridge.x1)) * player.vx * dt
+        );
+        const crossedSurface = previousBottom <= surfaceY + 2 && currentBottom >= surfaceY;
+        const stayedOnSlope = wasOnGround && Math.abs(previousBottom - surfaceY) <= slopeStep + 2;
+        if (crossedSurface || stayedOnSlope) {
+          player.y = surfaceY - player.h;
+          player.vy = 0;
+          player.onGround = true;
         }
       }
     }
@@ -717,7 +780,6 @@
       const ux = dx / len;
       const uy = dy / len;
 
-      let hitsCount = 0;
       const hitIndices = [];
       for (let i = 0; i < activeLevel.viaductNodes.length; i++) {
         const node = activeLevel.viaductNodes[i];
@@ -729,12 +791,12 @@
 
           if (proj > 0 && perpDist <= node.r + 6) {
             alignedNode = node;
-            hitsCount++;
             hitIndices.push(i);
             if (!node.activated) {
               node.charge = Math.min(1, node.charge + dt * 2.0);
               if (node.charge >= 1) {
                 node.activated = true;
+                updateHUD();
                 playTone(587.33, 0.22, "triangle", 0.14);
                 spawnDust(node.x, node.y, 16, "rgba(243, 212, 120, 0.95)");
               }
@@ -745,55 +807,47 @@
         }
       }
 
-      // Sequential bridge connection: Bridge k connects node[k] -> node[k+1]
-      const k = activeLevel.bridgesBuilt;
-      if (k < activeLevel.totalBridges && isAiming) {
-        const nA = activeLevel.viaductNodes[k];
-        const nB = activeLevel.viaductNodes[k + 1];
-        const hitsA = hitIndices.includes(k);
-        const hitsB = hitIndices.includes(k + 1);
-
-        if (nA.activated && nB.activated && hitsA && hitsB) {
-          activeLevel.bridgesBuilt++;
-          bridgeSuccessTimer = 2.6;
-          updateHUD();
-          const minX = Math.min(nA.x, nB.x);
-          const maxX = Math.max(nA.x, nB.x);
-          activeLevel.platforms.push({
-            x: minX,
-            y: nA.y - 6,
-            w: maxX - minX,
-            h: 14,
-            type: "laser",
-          });
-          playTone(523.25, 0.25, "sine", 0.12);
-          setTimeout(() => playTone(659.25, 0.28, "sine", 0.12), 70);
-          setTimeout(() => playTone(783.99, 0.35, "sine", 0.12), 140);
-          for (let bx = minX; bx <= maxX; bx += 24) {
-            spawnDust(bx, nA.y, 4, "rgba(243, 212, 120, 0.95)");
+      if (isAiming) {
+        for (const connection of activeLevel.connections) {
+          if (connection.built) continue;
+          const nA = activeLevel.viaductNodes[connection.from];
+          const nB = activeLevel.viaductNodes[connection.to];
+          if (
+            nA.activated && nB.activated &&
+            hitIndices.includes(connection.from) && hitIndices.includes(connection.to)
+          ) {
+            connection.built = true;
+            activeLevel.bridges.push({
+              x1: nA.x, y1: nA.y, x2: nB.x, y2: nB.y,
+              from: connection.from, to: connection.to, animation: 0,
+            });
+            activeLevel.bridgesBuilt++;
+            bridgeSuccessTimer = 2.6;
+            updateHUD();
+            playTone(523.25, 0.25, "sine", 0.12);
+            setTimeout(() => playTone(659.25, 0.28, "sine", 0.12), 70);
+            setTimeout(() => playTone(783.99, 0.35, "sine", 0.12), 140);
+            spawnDust(nA.x, nA.y, 8, "rgba(243, 212, 120, 0.95)");
+            spawnDust(nB.x, nB.y, 8, "rgba(243, 212, 120, 0.95)");
+            if (currentLevelIndex === 0 && tutorialStep === 2) {
+              tutorialStep = 3;
+              updateTutorialUI();
+            }
           }
-          if (currentLevelIndex === 0 && tutorialStep === 2) {
-            tutorialStep = 3;
-            updateTutorialUI();
-          }
-        } else if (
-          activeLevel.totalBridges > 1 &&
-          k === 0 &&
-          hitIndices.includes(1) &&
-          hitIndices.includes(2) &&
-          !hitsA
-        ) {
-          bridgeFailedText = "COMPLETE BRIDGE 1 FIRST";
-          bridgeFailedTimer = 0.3;
-        } else if (nA.activated && nB.activated && hitsCount === 1) {
-          bridgeFailedText = "ALIGN LASER THROUGH BOTH NODES";
-          bridgeFailedTimer = 0.25;
         }
       }
     }
 
+    for (const bridge of activeLevel.bridges) {
+      bridge.animation = Math.min(1, bridge.animation + dt * 2.5);
+    }
+    for (const gate of activeLevel.gates) {
+      if (gateIsUnlocked(gate)) gate.openProgress = Math.min(1, gate.openProgress + dt * 1.5);
+    }
+
     // Check Goal
-    if (rectsOverlap(player, activeLevel.goal)) {
+    if (activeLevel.gates.every((gate) => gate.openProgress >= 1) &&
+      rectsOverlap(player, activeLevel.goal)) {
       gameState = "LEVEL_COMPLETE";
       tutorialStep = 4;
       updateTutorialUI();
@@ -945,6 +999,108 @@
     ctx.restore();
   }
 
+  function drawNetworkBlueprints() {
+    if (!activeLevel) return;
+
+    ctx.save();
+    ctx.font = "10px Cinzel, serif";
+    ctx.textAlign = "center";
+    for (const connection of activeLevel.connections) {
+      if (connection.built) continue;
+      const from = activeLevel.viaductNodes[connection.from];
+      const to = activeLevel.viaductNodes[connection.to];
+      const midX = (from.x + to.x) / 2;
+      const midY = (from.y + to.y) / 2;
+      ctx.strokeStyle = "rgba(243, 212, 120, 0.2)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 8]);
+      ctx.beginPath();
+      ctx.moveTo(from.x, from.y);
+      ctx.lineTo(to.x, to.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = "rgba(245, 230, 200, 0.55)";
+      ctx.fillText(`${connection.from + 1}-${connection.to + 1}`, midX, midY - 8);
+    }
+    ctx.restore();
+  }
+
+  function drawLaserBridges() {
+    if (!activeLevel) return;
+
+    for (const [index, bridge] of activeLevel.bridges.entries()) {
+      const endX = bridge.x1 + (bridge.x2 - bridge.x1) * bridge.animation;
+      const endY = bridge.y1 + (bridge.y2 - bridge.y1) * bridge.animation;
+      const pulse = 0.82 + Math.sin(elapsedTime * 5 + index) * 0.18;
+
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.globalAlpha = bridge.animation;
+      ctx.shadowColor = "rgba(243, 212, 120, 0.95)";
+      ctx.shadowBlur = 18;
+      ctx.strokeStyle = `rgba(243, 212, 120, ${pulse})`;
+      ctx.lineWidth = 14;
+      ctx.beginPath();
+      ctx.moveTo(bridge.x1, bridge.y1);
+      ctx.lineTo(endX, endY);
+      ctx.stroke();
+
+      ctx.shadowBlur = 5;
+      ctx.strokeStyle = "#fff8dc";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(bridge.x1, bridge.y1);
+      ctx.lineTo(endX, endY);
+      ctx.stroke();
+
+      const flow = (elapsedTime * 0.55 + index * 0.31) % Math.max(bridge.animation, 0.01);
+      const particleX = bridge.x1 + (bridge.x2 - bridge.x1) * flow;
+      const particleY = bridge.y1 + (bridge.y2 - bridge.y1) * flow;
+      ctx.shadowBlur = 12;
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(particleX, particleY, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  function drawGates() {
+    if (!activeLevel) return;
+
+    for (const gate of activeLevel.gates) {
+      const slide = gate.openProgress * (gate.h + 12);
+      const panelHeight = gate.h * (1 - gate.openProgress);
+      if (panelHeight <= 0) continue;
+
+      ctx.save();
+      ctx.fillStyle = "rgba(21, 17, 22, 0.94)";
+      ctx.strokeStyle = gateIsUnlocked(gate) ? "#f3d478" : "#8c7c68";
+      ctx.lineWidth = 3;
+      ctx.fillRect(gate.x, gate.y - slide, gate.w, panelHeight);
+      ctx.strokeRect(gate.x, gate.y - slide, gate.w, panelHeight);
+
+      ctx.strokeStyle = "rgba(212, 175, 55, 0.7)";
+      ctx.lineWidth = 2;
+      const bars = Math.max(2, Math.floor(gate.w / 14));
+      for (let i = 1; i < bars; i++) {
+        const x = gate.x + (gate.w * i) / bars;
+        ctx.beginPath();
+        ctx.moveTo(x, gate.y - slide);
+        ctx.lineTo(x, gate.y - slide + panelHeight);
+        ctx.stroke();
+      }
+
+      if (panelHeight > 18) {
+        ctx.fillStyle = "#f5e6c8";
+        ctx.font = "9px Cinzel, serif";
+        ctx.textAlign = "center";
+        ctx.fillText(gateIsUnlocked(gate) ? "OPENING" : "SEALED", gate.x + gate.w / 2, gate.y - slide - 6);
+      }
+      ctx.restore();
+    }
+  }
+
   function drawPlatforms() {
     if (!activeLevel) return;
 
@@ -982,7 +1138,7 @@
         ctx.strokeStyle = "#3a2f24";
         ctx.lineWidth = 1.5;
         ctx.strokeRect(p.x, p.y, p.w, p.h);
-      } else {
+      } else if (p.type === "wood") {
         // Wooden timber platform
         ctx.fillStyle = "#7a4e2d";
         ctx.fillRect(p.x, p.y, p.w, p.h);
@@ -1285,9 +1441,23 @@
   function drawTargetNode() {
     if (!activeLevel || !activeLevel.viaductNodes) return;
 
-    for (const node of activeLevel.viaductNodes) {
+    for (const [index, node] of activeLevel.viaductNodes.entries()) {
+      const connected = activeLevel.connections.some((connection) =>
+        connection.built && (connection.from === index || connection.to === index)
+      );
+      const state = connected ? "LINKED" : node.activated ? "READY" : "DORMANT";
       ctx.save();
       ctx.translate(node.x, node.y);
+
+      if (node.activated) {
+        const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, node.r * 2.2);
+        glow.addColorStop(0, "rgba(243, 212, 120, 0.38)");
+        glow.addColorStop(1, "rgba(243, 212, 120, 0)");
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(0, 0, node.r * 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       // Outer mosaic ring
       ctx.strokeStyle = node.activated ? "#f3d478" : "rgba(212, 175, 55, 0.55)";
@@ -1314,6 +1484,10 @@
       ctx.lineTo(-12, 0);
       ctx.closePath();
       ctx.fill();
+      ctx.fillStyle = node.activated ? "#f5e6c8" : "rgba(245, 230, 200, 0.8)";
+      ctx.font = "bold 9px Cinzel, serif";
+      ctx.textAlign = "center";
+      ctx.fillText(`N${index + 1} ${state}`, 0, node.r + 15);
       ctx.restore();
     }
 
@@ -1452,11 +1626,14 @@
   function render() {
     drawBackground();
     drawArchitecture();
+    drawNetworkBlueprints();
     drawPlatforms();
+    drawLaserBridges();
     drawPlasterZones();
     drawCompasses();
     drawTargetNode();
     drawGoal();
+    drawGates();
     drawLaserSight();
     drawPlayer();
     drawParticles();

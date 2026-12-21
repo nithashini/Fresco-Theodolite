@@ -59,9 +59,10 @@ body {
   top: 14px;
   left: 16px;
   right: 16px;
+  bottom: 14px;
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-start;
   pointer-events: none;
   z-index: 5;
 }
@@ -72,6 +73,11 @@ body {
   gap: 10px;
   align-items: center;
   pointer-events: auto;
+}
+
+.hud-left {
+  flex-wrap: wrap;
+  max-width: 82%;
 }
 
 .hud-badge {
@@ -88,6 +94,45 @@ body {
 
 .hud-badge.gold {
   color: var(--gold-bright);
+}
+
+#networkLabel {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+}
+
+.hud-right {
+  align-self: flex-start;
+}
+
+@media (max-width: 760px) {
+  .hud {
+    top: 8px;
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    align-items: flex-start;
+  }
+
+  .hud-left {
+    gap: 5px;
+    max-width: 78%;
+  }
+
+  .hud-badge {
+    padding: 4px 7px;
+    font-size: 0.65rem;
+  }
+
+  .hud-right {
+    gap: 5px;
+  }
+
+  .hud-btn {
+    padding: 4px 7px;
+    font-size: 0.65rem;
+  }
 }
 
 .hud-btn {
