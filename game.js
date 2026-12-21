@@ -59,6 +59,7 @@
   let theodoliteActive = false;
   let alignedNode = null;
   let bridgeSuccessTimer = 0;
+  let bridgeFailedTimer = 0;
 
   // Lightweight Web Audio API sound effects
   let audioCtx = null;
@@ -155,27 +156,24 @@
       spawn: { x: 70, y: 560 },
       goal: { x: 1075, y: 120, w: 46, h: 64 },
       platforms: [
-        { x: 20, y: 620, w: 160, h: 100, type: "stone" },
-        { x: 245, y: 560, w: 115, h: 22, type: "wood" },
-        { x: 430, y: 495, w: 120, h: 22, type: "wood" },
-        { x: 620, y: 560, w: 160, h: 160, type: "stone" },
-        { x: 850, y: 485, w: 130, h: 22, type: "wood" },
-        { x: 1020, y: 410, w: 140, h: 28, type: "stone" },
-        { x: 820, y: 330, w: 130, h: 22, type: "wood" },
-        { x: 600, y: 270, w: 150, h: 28, type: "stone" },
-        { x: 390, y: 220, w: 130, h: 22, type: "wood" },
-        { x: 600, y: 155, w: 130, h: 22, type: "wood" },
-        { x: 810, y: 184, w: 120, h: 22, type: "wood" },
+        // Left side leading to the deep chasm
+        { x: 20, y: 620, w: 180, h: 100, type: "stone" },
+        { x: 160, y: 520, w: 140, h: 24, type: "wood" },
+        { x: 190, y: 420, w: 145, h: 28, type: "stone" },
+        // Safe stone platform on the opposite side of the 420px chasm
+        { x: 750, y: 420, w: 190, h: 28, type: "stone" },
+        { x: 980, y: 340, w: 150, h: 24, type: "wood" },
+        { x: 800, y: 260, w: 140, h: 24, type: "wood" },
         { x: 990, y: 184, w: 170, h: 34, type: "stone" },
       ],
       compasses: [
-        { x: 490, y: 450, collected: false },
-        { x: 1090, y: 365, collected: false },
-        { x: 455, y: 175, collected: false },
+        { x: 230, y: 475, collected: false },
+        { x: 540, y: 375, collected: false },
+        { x: 870, y: 215, collected: false },
       ],
       viaductNodes: [
-        { x: 835, y: 310, r: 22, activated: false, charge: 0 },
-        { x: 1055, y: 310, r: 22, activated: false, charge: 0 },
+        { x: 330, y: 420, r: 22, activated: false, charge: 0 },
+        { x: 750, y: 420, r: 22, activated: false, charge: 0 },
       ],
     },
     {
@@ -585,6 +583,9 @@
     if (bridgeSuccessTimer > 0) {
       bridgeSuccessTimer = Math.max(0, bridgeSuccessTimer - dt);
     }
+    if (bridgeFailedTimer > 0) {
+      bridgeFailedTimer = Math.max(0, bridgeFailedTimer - dt);
+    }
 
     // Plaster-Mosaic Theodolite Laser Sight & Viaduct Nodes
     const isAiming = theodoliteActive || keys.aim || mouse.rightDown;
@@ -647,6 +648,9 @@
           tutorialStep = 3;
           updateTutorialUI();
         }
+      } else if (!activeLevel.bridgeFormed && nA.activated && nB.activated && isAiming && hitsCount === 1) {
+        // Visual feedback for partial / failed alignment
+        bridgeFailedTimer = 0.25;
       }
     }
 
@@ -1130,6 +1134,19 @@
       ctx.font = "bold 14px Cinzel, serif";
       ctx.textAlign = "center";
       ctx.fillText("VIADUCT BRIDGE FORMED", WIDTH / 2, 141);
+      ctx.restore();
+    } else if (bridgeFailedTimer > 0) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, bridgeFailedTimer * 4);
+      ctx.fillStyle = "rgba(40, 16, 18, 0.85)";
+      ctx.strokeStyle = "#ff6b4a";
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(WIDTH / 2 - 185, 118, 370, 34);
+      ctx.strokeRect(WIDTH / 2 - 185, 118, 370, 34);
+      ctx.fillStyle = "#ffb4a2";
+      ctx.font = "bold 12px Cinzel, serif";
+      ctx.textAlign = "center";
+      ctx.fillText("ALIGN LASER THROUGH BOTH NODES", WIDTH / 2, 139);
       ctx.restore();
     }
   }
