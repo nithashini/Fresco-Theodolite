@@ -58,6 +58,30 @@
   let tutorialStep = 0; // 0: move, 1: jump, 2: aim, 3: exit, 4: done
   let theodoliteActive = false;
   let alignedNode = null;
+  let bridgeSuccessTimer = 0;
+
+  // Lightweight Web Audio API sound effects
+  let audioCtx = null;
+  function playTone(freq, duration = 0.18, type = "sine", volume = 0.12) {
+    try {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+      gain.gain.setValueAtTime(volume, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + duration);
+    } catch {
+      // Ignore audio errors if blocked by browser policy
+    }
+  }
 
   // Particles
   let particles = [];
@@ -121,7 +145,10 @@
         { x: 815, y: 265, collected: false },
         { x: 570, y: 220, collected: false },
       ],
-      targetNode: { x: 610, y: 390, r: 22, activated: false, charge: 0 },
+      viaductNodes: [
+        { x: 560, y: 390, r: 22, activated: false, charge: 0 },
+        { x: 760, y: 390, r: 22, activated: false, charge: 0 },
+      ],
     },
     {
       name: "II. The Ribbed Vault",
@@ -146,7 +173,10 @@
         { x: 1090, y: 365, collected: false },
         { x: 455, y: 175, collected: false },
       ],
-      targetNode: { x: 1090, y: 310, r: 22, activated: false, charge: 0 },
+      viaductNodes: [
+        { x: 835, y: 310, r: 22, activated: false, charge: 0 },
+        { x: 1055, y: 310, r: 22, activated: false, charge: 0 },
+      ],
     },
     {
       name: "III. The Lantern Crown",
@@ -171,7 +201,10 @@
         { x: 975, y: 410, collected: false },
         { x: 405, y: 165, collected: false },
       ],
-      targetNode: { x: 975, y: 260, r: 22, activated: false, charge: 0 },
+      viaductNodes: [
+        { x: 760, y: 260, r: 22, activated: false, charge: 0 },
+        { x: 980, y: 260, r: 22, activated: false, charge: 0 },
+      ],
     },
   ];
 
@@ -206,11 +239,13 @@
       goal: { ...template.goal },
       platforms: template.platforms.map((p) => ({ ...p })),
       compasses: template.compasses.map((c) => ({ ...c, collected: false })),
-      targetNode: template.targetNode ? { ...template.targetNode } : null,
+      viaductNodes: template.viaductNodes.map((n) => ({ ...n, activated: false, charge: 0 })),
+      bridgeFormed: false,
     };
     tutorialStep = index === 0 ? 0 : 4;
     theodoliteActive = false;
     alignedNode = null;
+    bridgeSuccessTimer = 0;
     updateTutorialUI();
     resetPlayer();
     updateHUD();
@@ -547,41 +582,70 @@
       }
     }
 
-    // Plaster-Mosaic Theodolite Laser Sight & Target Node
+    if (bridgeSuccessTimer > 0) {
+      bridgeSuccessTimer = Math.max(0, bridgeSuccessTimer - dt);
+    }
+
+    // Plaster-Mosaic Theodolite Laser Sight & Viaduct Nodes
     const isAiming = theodoliteActive || keys.aim || mouse.rightDown;
     alignedNode = null;
-    if (activeLevel.targetNode) {
-      const node = activeLevel.targetNode;
-      if (isAiming) {
-        const originX = player.x + player.w / 2;
-        const originY = player.y + 22;
-        const dx = mouse.x - originX;
-        const dy = mouse.y - originY;
-        const len = Math.hypot(dx, dy) || 1;
-        const ux = dx / len;
-        const uy = dy / len;
+    if (activeLevel.viaductNodes) {
+      const originX = player.x + player.w / 2;
+      const originY = player.y + 22;
+      const dx = mouse.x - originX;
+      const dy = mouse.y - originY;
+      const len = Math.hypot(dx, dy) || 1;
+      const ux = dx / len;
+      const uy = dy / len;
 
-        // Distance from ray to targetNode center
-        const tx = node.x - originX;
-        const ty = node.y - originY;
-        const proj = tx * ux + ty * uy;
-        const perpDist = Math.abs(tx * uy - ty * ux);
+      let hitsCount = 0;
+      for (const node of activeLevel.viaductNodes) {
+        if (isAiming) {
+          const tx = node.x - originX;
+          const ty = node.y - originY;
+          const proj = tx * ux + ty * uy;
+          const perpDist = Math.abs(tx * uy - ty * ux);
 
-        if (proj > 0 && perpDist <= node.r + 6) {
-          alignedNode = node;
-          if (!node.activated) {
-            node.charge = Math.min(1, node.charge + dt * 1.8);
-            if (node.charge >= 1) {
-              node.activated = true;
-              spawnDust(node.x, node.y, 18, "rgba(243, 212, 120, 0.95)");
-              if (currentLevelIndex === 0 && tutorialStep === 2) {
-                tutorialStep = 3;
-                updateTutorialUI();
+          if (proj > 0 && perpDist <= node.r + 6) {
+            alignedNode = node;
+            hitsCount++;
+            if (!node.activated) {
+              node.charge = Math.min(1, node.charge + dt * 2.0);
+              if (node.charge >= 1) {
+                node.activated = true;
+                playTone(587.33, 0.22, "triangle", 0.14);
+                spawnDust(node.x, node.y, 16, "rgba(243, 212, 120, 0.95)");
               }
             }
+          } else if (!node.activated) {
+            node.charge = Math.max(0, node.charge - dt * 0.8);
           }
-        } else if (!node.activated) {
-          node.charge = Math.max(0, node.charge - dt * 0.8);
+        }
+      }
+
+      // Connect two activated nodes only when laser sight aligns with BOTH nodes
+      const [nA, nB] = activeLevel.viaductNodes;
+      if (!activeLevel.bridgeFormed && nA.activated && nB.activated && hitsCount === 2) {
+        activeLevel.bridgeFormed = true;
+        bridgeSuccessTimer = 2.6;
+        const minX = Math.min(nA.x, nB.x);
+        const maxX = Math.max(nA.x, nB.x);
+        activeLevel.platforms.push({
+          x: minX,
+          y: nA.y - 6,
+          w: maxX - minX,
+          h: 14,
+          type: "laser",
+        });
+        playTone(523.25, 0.25, "sine", 0.12);
+        setTimeout(() => playTone(659.25, 0.28, "sine", 0.12), 70);
+        setTimeout(() => playTone(783.99, 0.35, "sine", 0.12), 140);
+        for (let bx = minX; bx <= maxX; bx += 24) {
+          spawnDust(bx, nA.y, 4, "rgba(243, 212, 120, 0.95)");
+        }
+        if (currentLevelIndex === 0 && tutorialStep === 2) {
+          tutorialStep = 3;
+          updateTutorialUI();
         }
       }
     }
@@ -786,6 +850,17 @@
         ctx.arc(p.x + 10, p.y + p.h / 2, 2.5, 0, Math.PI * 2);
         ctx.arc(p.x + p.w - 10, p.y + p.h / 2, 2.5, 0, Math.PI * 2);
         ctx.fill();
+      } else if (p.type === "laser") {
+        // Solid glowing golden laser viaduct bridge
+        const pulse = 0.8 + Math.sin(elapsedTime * 5) * 0.2;
+        ctx.save();
+        ctx.shadowColor = "rgba(243, 212, 120, 0.85)";
+        ctx.shadowBlur = 16;
+        ctx.fillStyle = `rgba(243, 212, 120, ${0.88 * pulse})`;
+        ctx.fillRect(p.x, p.y, p.w, p.h);
+        ctx.fillStyle = "#fff8dc";
+        ctx.fillRect(p.x, p.y + 3, p.w, p.h - 6);
+        ctx.restore();
       }
     }
   }
@@ -1008,50 +1083,55 @@
   }
 
   function drawTargetNode() {
-    if (!activeLevel || !activeLevel.targetNode) return;
-    const node = activeLevel.targetNode;
+    if (!activeLevel || !activeLevel.viaductNodes) return;
 
-    ctx.save();
-    ctx.translate(node.x, node.y);
+    for (const node of activeLevel.viaductNodes) {
+      ctx.save();
+      ctx.translate(node.x, node.y);
 
-    // Outer mosaic ring
-    ctx.strokeStyle = node.activated ? "#f3d478" : "rgba(212, 175, 55, 0.55)";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(0, 0, node.r, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // Charge progress arc
-    if (node.charge > 0 && !node.activated) {
-      ctx.strokeStyle = "#ff6b4a";
-      ctx.lineWidth = 4;
+      // Outer mosaic ring
+      ctx.strokeStyle = node.activated ? "#f3d478" : "rgba(212, 175, 55, 0.55)";
+      ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.arc(0, 0, node.r + 5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * node.charge);
+      ctx.arc(0, 0, node.r, 0, Math.PI * 2);
       ctx.stroke();
+
+      // Charge progress arc
+      if (node.charge > 0 && !node.activated) {
+        ctx.strokeStyle = "#ff6b4a";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(0, 0, node.r + 5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * node.charge);
+        ctx.stroke();
+      }
+
+      // Inner plaster-mosaic medallion
+      ctx.fillStyle = node.activated ? "#f3d478" : "#8c2d38";
+      ctx.beginPath();
+      ctx.moveTo(0, -12);
+      ctx.lineTo(12, 0);
+      ctx.lineTo(0, 12);
+      ctx.lineTo(-12, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
     }
 
-    // Inner plaster-mosaic medallion
-    ctx.fillStyle = node.activated ? "#f3d478" : "#8c2d38";
-    ctx.beginPath();
-    ctx.moveTo(0, -12);
-    ctx.lineTo(12, 0);
-    ctx.lineTo(0, 12);
-    ctx.lineTo(-12, 0);
-    ctx.closePath();
-    ctx.fill();
-
-    // Visual demonstration beam when activated
-    if (node.activated) {
-      ctx.strokeStyle = "rgba(243, 212, 120, 0.45)";
-      ctx.setLineDash([6, 6]);
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(activeLevel.goal.x + 23 - node.x, activeLevel.goal.y + 32 - node.y);
-      ctx.stroke();
-      ctx.setLineDash([]);
+    // Success indicator when bridge is completed
+    if (bridgeSuccessTimer > 0) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, bridgeSuccessTimer);
+      ctx.fillStyle = "rgba(20, 16, 24, 0.85)";
+      ctx.strokeStyle = "#f3d478";
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(WIDTH / 2 - 150, 118, 300, 36);
+      ctx.strokeRect(WIDTH / 2 - 150, 118, 300, 36);
+      ctx.fillStyle = "#f3d478";
+      ctx.font = "bold 14px Cinzel, serif";
+      ctx.textAlign = "center";
+      ctx.fillText("VIADUCT BRIDGE FORMED", WIDTH / 2, 141);
+      ctx.restore();
     }
-    ctx.restore();
   }
 
   function drawLaserSight() {
