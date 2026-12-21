@@ -158,6 +158,12 @@
         { x: 560, y: 390, r: 22, activated: false, charge: 0 },
         { x: 760, y: 390, r: 22, activated: false, charge: 0 },
       ],
+      movingPlatforms: [
+        { startX: 310, startY: 575, endX: 310, endY: 515, w: 120, h: 20, speed: 65, pauseDuration: 1.0 },
+      ],
+      swingingBeams: [
+        { pivotX: 640, pivotY: 130, length: 130, maxAngle: 0.55, speed: 2.1, beamW: 36, beamH: 20 },
+      ],
     },
     {
       name: "II. The Ribbed Vault",
@@ -188,6 +194,12 @@
       ],
       plasterZones: [
         { x: 945, y: 412, w: 70, h: 10, phase: "wet", timer: 3.0 },
+      ],
+      rotatingPlatforms: [
+        { cx: 480, cy: 330, radius: 55, w: 95, h: 20, angularSpeed: 1.3 },
+      ],
+      movingBlocks: [
+        { startX: 740, startY: 365, endX: 840, endY: 365, w: 54, h: 54, speed: 120, pauseDuration: 1.4, warningDuration: 0.75 },
       ],
     },
     {
@@ -236,6 +248,18 @@
         { x: 485, y: 452, w: 65, h: 10, phase: "wet", timer: 3.0 },
         { x: 515, y: 142, w: 55, h: 10, phase: "warning", timer: 1.5 },
       ],
+      movingPlatforms: [
+        { startX: 310, startY: 455, endX: 310, endY: 375, w: 105, h: 20, speed: 75, pauseDuration: 1.0 },
+      ],
+      rotatingPlatforms: [
+        { cx: 920, cy: 310, radius: 50, w: 90, h: 20, angularSpeed: -1.4 },
+      ],
+      swingingBeams: [
+        { pivotX: 640, pivotY: 290, length: 135, maxAngle: 0.6, speed: 2.3, beamW: 38, beamH: 20 },
+      ],
+      movingBlocks: [
+        { startX: 710, startY: 195, endX: 820, endY: 195, w: 52, h: 52, speed: 135, pauseDuration: 1.3, warningDuration: 0.75 },
+      ],
     },
   ];
 
@@ -283,6 +307,48 @@
       bridges: [],
       gates: (template.gates || []).map((gate) => ({ ...gate, openProgress: 0 })),
       plasterZones: (template.plasterZones || []).map((z) => ({ ...z })),
+      movingPlatforms: (template.movingPlatforms || []).map((m) => ({
+        ...m,
+        x: m.startX,
+        y: m.startY,
+        dx: 0,
+        dy: 0,
+        progress: m.initialProgress || 0,
+        dir: 1,
+        state: "pause", // pause, warning, move
+        timer: m.initialDelay !== undefined ? m.initialDelay : (m.pauseDuration || 1.0),
+        warning: false,
+      })),
+      rotatingPlatforms: (template.rotatingPlatforms || []).map((r) => {
+        const angle = r.initialAngle || 0;
+        return {
+          ...r,
+          angle,
+          x: r.cx + Math.cos(angle) * r.radius - r.w / 2,
+          y: r.cy + Math.sin(angle) * r.radius - r.h / 2,
+          dx: 0,
+          dy: 0,
+          warning: false,
+        };
+      }),
+      swingingBeams: (template.swingingBeams || []).map((b) => ({
+        ...b,
+        phase: b.initialPhase || 0,
+        angle: Math.sin(b.initialPhase || 0) * b.maxAngle,
+        warning: false,
+      })),
+      movingBlocks: (template.movingBlocks || []).map((b) => ({
+        ...b,
+        x: b.startX,
+        y: b.startY,
+        dx: 0,
+        dy: 0,
+        progress: 0,
+        dir: 1,
+        state: "pause", // pause, warning, move
+        timer: b.initialDelay !== undefined ? b.initialDelay : (b.pauseDuration || 1.4),
+        warning: false,
+      })),
       bridgesBuilt: 0,
       totalBridges: (template.connections || template.viaductNodes.slice(1)).length,
     };
@@ -491,6 +557,88 @@
     }
   }
 
+  function pointToSegmentDist(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq === 0) return Math.hypot(px - x1, py - y1);
+    const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+    return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+  }
+
+  function updateCycleObject(obj, dt, warningDuration) {
+    const prevX = obj.x;
+    const prevY = obj.y;
+    const pauseDur = obj.pauseDuration !== undefined ? obj.pauseDuration : 1.0;
+
+    if (obj.state === "pause") {
+      obj.warning = false;
+      obj.timer -= dt;
+      if (obj.timer <= 0) {
+        obj.state = "warning";
+        obj.timer = warningDuration;
+      }
+    } else if (obj.state === "warning") {
+      obj.warning = true;
+      obj.timer -= dt;
+      if (obj.timer <= 0) {
+        obj.state = "move";
+        obj.warning = false;
+      }
+    } else if (obj.state === "move") {
+      obj.warning = false;
+      const dist = Math.hypot(obj.endX - obj.startX, obj.endY - obj.startY) || 1;
+      const step = (obj.speed / dist) * dt;
+      obj.progress += step * obj.dir;
+      if (obj.progress >= 1) {
+        obj.progress = 1;
+        obj.dir = -1;
+        obj.state = "pause";
+        obj.timer = pauseDur;
+      } else if (obj.progress <= 0) {
+        obj.progress = 0;
+        obj.dir = 1;
+        obj.state = "pause";
+        obj.timer = pauseDur;
+      }
+      const eased = 0.5 - 0.5 * Math.cos(obj.progress * Math.PI);
+      obj.x = obj.startX + (obj.endX - obj.startX) * eased;
+      obj.y = obj.startY + (obj.endY - obj.startY) * eased;
+    }
+
+    obj.dx = obj.x - prevX;
+    obj.dy = obj.y - prevY;
+  }
+
+  function updateMovingObjects(dt) {
+    for (const lift of activeLevel.movingPlatforms) {
+      updateCycleObject(lift, dt, 0.6);
+    }
+
+    for (const rot of activeLevel.rotatingPlatforms) {
+      const prevX = rot.x;
+      const prevY = rot.y;
+      rot.angle += rot.angularSpeed * dt;
+      rot.x = rot.cx + Math.cos(rot.angle) * rot.radius - rot.w / 2;
+      rot.y = rot.cy + Math.sin(rot.angle) * rot.radius - rot.h / 2;
+      rot.dx = rot.x - prevX;
+      rot.dy = rot.y - prevY;
+      // Subtle warning pulse when approaching top/bottom apex
+      rot.warning = Math.abs(Math.cos(rot.angle)) < 0.25;
+    }
+
+    for (const beam of activeLevel.swingingBeams) {
+      beam.phase += beam.speed * dt;
+      beam.angle = Math.sin(beam.phase) * beam.maxAngle;
+      // Visual warning right before and during peak swing reversal
+      beam.warning = Math.abs(Math.cos(beam.phase)) < 0.45;
+    }
+
+    for (const block of activeLevel.movingBlocks) {
+      updateCycleObject(block, dt, block.warningDuration !== undefined ? block.warningDuration : 0.75);
+    }
+  }
+
   function update(dt) {
     elapsedTime += dt;
 
@@ -515,6 +663,14 @@
     }
 
     if (gameState !== "PLAYING" || !activeLevel) return;
+
+    updateMovingObjects(dt);
+
+    // Carry player with moving platform they are standing on
+    if (player.onGround && player.standingPlatform) {
+      player.x += player.standingPlatform.dx || 0;
+      player.y += player.standingPlatform.dy || 0;
+    }
 
     levelTimer += dt;
     timerLabel.textContent = formatTime(levelTimer);
@@ -597,6 +753,9 @@
     }
 
     const blockingRects = activeLevel.platforms.filter((plat) => !plat.collapsed)
+      .concat(activeLevel.movingPlatforms)
+      .concat(activeLevel.rotatingPlatforms)
+      .concat(activeLevel.movingBlocks)
       .concat(activeLevel.gates.filter((gate) => gate.openProgress < 1));
     for (const plat of blockingRects) {
       if (rectsOverlap(player, plat)) {
@@ -613,6 +772,7 @@
     const wasOnGround = player.onGround;
     const previousBottom = player.y + player.h;
     player.onGround = false;
+    player.standingPlatform = null;
     player.y += player.vy * dt;
 
     // Prevent jumping above top screen boundary
@@ -633,6 +793,7 @@
           }
           player.vy = 0;
           player.onGround = true;
+          player.standingPlatform = plat;
           if (plat.type === "unstable" && !plat.triggered) {
             plat.triggered = true;
             playTone(180, 0.12, "triangle", 0.1);
@@ -665,6 +826,23 @@
           player.vy = 0;
           player.onGround = true;
         }
+      }
+    }
+
+    // Check collision with swinging construction beams
+    const playerCx = player.x + player.w / 2;
+    const playerCy = player.y + player.h / 2;
+    for (const beam of activeLevel.swingingBeams) {
+      const tipX = beam.pivotX + Math.sin(beam.angle) * beam.length;
+      const tipY = beam.pivotY + Math.cos(beam.angle) * beam.length;
+      const beamStartX = beam.pivotX + Math.sin(beam.angle) * (beam.length - beam.beamH);
+      const beamStartY = beam.pivotY + Math.cos(beam.angle) * (beam.length - beam.beamH);
+      const dist = pointToSegmentDist(playerCx, playerCy, beamStartX, beamStartY, tipX, tipY);
+      if (dist < beam.beamW / 2 + 12) {
+        spawnDust(playerCx, playerCy, 12, "rgba(255, 160, 80, 0.85)");
+        playTone(130, 0.25, "sawtooth", 0.16);
+        loseLife();
+        return;
       }
     }
 
@@ -1098,6 +1276,160 @@
         ctx.fillText(gateIsUnlocked(gate) ? "OPENING" : "SEALED", gate.x + gate.w / 2, gate.y - slide - 6);
       }
       ctx.restore();
+    }
+  }
+
+  function drawMovingObjects() {
+    if (!activeLevel) return;
+    const pulse = 0.5 + 0.5 * Math.sin(elapsedTime * 14);
+
+    // 1. Wooden lifts
+    for (const lift of activeLevel.movingPlatforms) {
+      // Guide rail
+      ctx.save();
+      ctx.strokeStyle = "rgba(212, 175, 55, 0.28)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.moveTo(lift.startX + lift.w / 2, lift.startY + lift.h / 2);
+      ctx.lineTo(lift.endX + lift.w / 2, lift.endY + lift.h / 2);
+      ctx.stroke();
+      ctx.restore();
+
+      // Wooden lift body
+      ctx.fillStyle = "#8a5a32";
+      ctx.fillRect(lift.x, lift.y, lift.w, lift.h);
+      ctx.fillStyle = "#b57c46";
+      ctx.fillRect(lift.x, lift.y, lift.w, 5);
+      ctx.strokeStyle = lift.warning
+        ? `rgba(255, 196, 64, ${0.55 + pulse * 0.45})`
+        : "rgba(42, 24, 12, 0.85)";
+      ctx.lineWidth = lift.warning ? 3 : 1.5;
+      ctx.strokeRect(lift.x, lift.y, lift.w, lift.h);
+
+      // Brass corner rivets
+      ctx.fillStyle = lift.warning ? "#ffd54f" : "#d4af37";
+      ctx.fillRect(lift.x + 4, lift.y + 4, 5, 5);
+      ctx.fillRect(lift.x + lift.w - 9, lift.y + 4, 5, 5);
+    }
+
+    // 2. Rotating platforms
+    for (const rot of activeLevel.rotatingPlatforms) {
+      // Orbit guide
+      ctx.save();
+      ctx.strokeStyle = "rgba(212, 175, 55, 0.22)";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([5, 6]);
+      ctx.beginPath();
+      ctx.arc(rot.cx, rot.cy, rot.radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      // Spoke & hub
+      ctx.strokeStyle = "rgba(130, 95, 55, 0.7)";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(rot.cx, rot.cy);
+      ctx.lineTo(rot.x + rot.w / 2, rot.y + rot.h / 2);
+      ctx.stroke();
+
+      ctx.fillStyle = rot.warning ? `rgba(255, 196, 64, ${0.6 + pulse * 0.4})` : "#d4af37";
+      ctx.beginPath();
+      ctx.arc(rot.cx, rot.cy, 6, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Platform
+      ctx.fillStyle = "#7d522d";
+      ctx.fillRect(rot.x, rot.y, rot.w, rot.h);
+      ctx.fillStyle = "#a6703d";
+      ctx.fillRect(rot.x, rot.y, rot.w, 4);
+      ctx.strokeStyle = "rgba(42, 24, 12, 0.85)";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(rot.x, rot.y, rot.w, rot.h);
+    }
+
+    // 3. Swinging construction beams
+    for (const beam of activeLevel.swingingBeams) {
+      // Swing arc warning guide
+      ctx.save();
+      ctx.strokeStyle = beam.warning
+        ? `rgba(255, 110, 64, ${0.35 + pulse * 0.4})`
+        : "rgba(255, 140, 80, 0.16)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.arc(
+        beam.pivotX,
+        beam.pivotY,
+        beam.length - beam.beamH / 2,
+        Math.PI / 2 - beam.maxAngle,
+        Math.PI / 2 + beam.maxAngle
+      );
+      ctx.stroke();
+      ctx.restore();
+
+      // Rope / chain
+      const tipX = beam.pivotX + Math.sin(beam.angle) * (beam.length - beam.beamH);
+      const tipY = beam.pivotY + Math.cos(beam.angle) * (beam.length - beam.beamH);
+      ctx.strokeStyle = "#5c4a38";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(beam.pivotX, beam.pivotY);
+      ctx.lineTo(tipX, tipY);
+      ctx.stroke();
+
+      // Pivot beacon
+      ctx.fillStyle = beam.warning ? `rgba(255, 95, 55, ${0.65 + pulse * 0.35})` : "#d4af37";
+      ctx.beginPath();
+      ctx.arc(beam.pivotX, beam.pivotY, beam.warning ? 7 : 5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Timber beam
+      ctx.save();
+      ctx.translate(beam.pivotX, beam.pivotY);
+      ctx.rotate(-beam.angle);
+      ctx.fillStyle = "#6e4423";
+      ctx.fillRect(-beam.beamW / 2, beam.length - beam.beamH, beam.beamW, beam.beamH);
+      ctx.strokeStyle = beam.warning
+        ? `rgba(255, 110, 64, ${0.6 + pulse * 0.4})`
+        : "#2b190c";
+      ctx.lineWidth = beam.warning ? 3 : 2;
+      ctx.strokeRect(-beam.beamW / 2, beam.length - beam.beamH, beam.beamW, beam.beamH);
+      ctx.restore();
+    }
+
+    // 4. Moving stone blocks
+    for (const block of activeLevel.movingBlocks) {
+      // Track
+      ctx.save();
+      ctx.strokeStyle = "rgba(168, 152, 130, 0.25)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.moveTo(block.startX + block.w / 2, block.startY + block.h / 2);
+      ctx.lineTo(block.endX + block.w / 2, block.endY + block.h / 2);
+      ctx.stroke();
+      ctx.restore();
+
+      // Stone block body
+      const grad = ctx.createLinearGradient(block.x, block.y, block.x, block.y + block.h);
+      grad.addColorStop(0, "#9c8d78");
+      grad.addColorStop(1, "#5c5042");
+      ctx.fillStyle = grad;
+      ctx.fillRect(block.x, block.y, block.w, block.h);
+
+      ctx.strokeStyle = block.warning
+        ? `rgba(255, 120, 60, ${0.6 + pulse * 0.4})`
+        : "rgba(35, 28, 22, 0.7)";
+      ctx.lineWidth = block.warning ? 3.5 : 2;
+      ctx.strokeRect(block.x, block.y, block.w, block.h);
+
+      if (block.warning) {
+        ctx.fillStyle = `rgba(255, 196, 64, ${0.7 + pulse * 0.3})`;
+        ctx.font = "bold 16px Cinzel, serif";
+        ctx.textAlign = "center";
+        ctx.fillText("!", block.x + block.w / 2, block.y + block.h / 2 + 6);
+      }
     }
   }
 
@@ -1628,6 +1960,7 @@
     drawArchitecture();
     drawNetworkBlueprints();
     drawPlatforms();
+    drawMovingObjects();
     drawLaserBridges();
     drawPlasterZones();
     drawCompasses();
