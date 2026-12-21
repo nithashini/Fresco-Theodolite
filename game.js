@@ -261,6 +261,73 @@
         { startX: 710, startY: 195, endX: 820, endY: 195, w: 52, h: 52, speed: 135, pauseDuration: 1.3, warningDuration: 0.75 },
       ],
     },
+    {
+      name: "IV. The Great Cupola",
+      spawn: { x: 60, y: 560 },
+      goal: { x: 1095, y: 96, w: 46, h: 64 },
+      platforms: [
+        // Starting stone pier
+        { x: 20, y: 620, w: 140, h: 100, type: "stone" },
+        // Collapsing floor tile over first deep chasm
+        { x: 210, y: 560, w: 95, h: 22, type: "unstable" },
+        // Checkpoint 1 stone pier
+        { x: 360, y: 510, w: 130, h: 210, type: "stone" },
+        // Mid-air unstable stepping stone
+        { x: 700, y: 450, w: 95, h: 22, type: "unstable" },
+        // Checkpoint 2 central stone pier
+        { x: 850, y: 410, w: 130, h: 310, type: "stone" },
+        // Upper-right stone landing
+        { x: 960, y: 270, w: 180, h: 26, type: "stone" },
+        // Upper-left stone gallery (Checkpoint 3)
+        { x: 520, y: 230, w: 150, h: 28, type: "stone" },
+        // Goal stone pedestal
+        { x: 1030, y: 160, w: 150, h: 32, type: "stone" },
+      ],
+      checkpoints: [
+        { x: 425, y: 510 },
+        { x: 915, y: 410 },
+        { x: 595, y: 230 },
+      ],
+      compasses: [
+        { x: 257, y: 515, collected: false },
+        { x: 747, y: 405, collected: false },
+        { x: 790, y: 185, collected: false },
+      ],
+      viaductNodes: [
+        { x: 470, y: 510, r: 22, activated: false, charge: 0 },
+        { x: 865, y: 410, r: 22, activated: false, charge: 0 },
+        { x: 965, y: 270, r: 22, activated: false, charge: 0 },
+        { x: 660, y: 230, r: 22, activated: false, charge: 0 },
+        { x: 1045, y: 160, r: 22, activated: false, charge: 0 },
+      ],
+      connections: [
+        { from: 0, to: 1, timeWindow: 10.0 },
+        { from: 1, to: 2 },
+        { from: 2, to: 3, timeWindow: 9.0 },
+        { from: 3, to: 4, timeWindow: 8.5 },
+      ],
+      gates: [
+        { x: 900, y: 370, w: 24, h: 40, requiredConnections: [[0, 1]] },
+        { x: 1030, y: 116, w: 50, h: 44, requiredConnections: [[2, 3], [3, 4]] },
+      ],
+      plasterZones: [
+        { x: 380, y: 502, w: 65, h: 10, phase: "wet", timer: 3.0 },
+        { x: 875, y: 402, w: 65, h: 10, phase: "warning", timer: 1.5 },
+        { x: 545, y: 222, w: 65, h: 10, phase: "wet", timer: 3.0 },
+      ],
+      movingPlatforms: [
+        { startX: 550, startY: 485, endX: 645, endY: 485, w: 95, h: 20, speed: 70, pauseDuration: 0.9 },
+      ],
+      rotatingPlatforms: [
+        { cx: 790, cy: 290, radius: 52, w: 90, h: 20, angularSpeed: 1.35 },
+      ],
+      swingingBeams: [
+        { pivotX: 650, pivotY: 280, length: 130, maxAngle: 0.58, speed: 2.2, beamW: 36, beamH: 20 },
+      ],
+      movingBlocks: [
+        { startX: 985, startY: 215, endX: 1080, endY: 215, w: 50, h: 50, speed: 130, pauseDuration: 1.3, warningDuration: 0.75 },
+      ],
+    },
   ];
 
   let activeLevel = null;
@@ -307,6 +374,7 @@
       bridges: [],
       gates: (template.gates || []).map((gate) => ({ ...gate, openProgress: 0 })),
       plasterZones: (template.plasterZones || []).map((z) => ({ ...z })),
+      checkpoints: (template.checkpoints || []).map((cp) => ({ ...cp, activated: false })),
       movingPlatforms: (template.movingPlatforms || []).map((m) => ({
         ...m,
         x: m.startX,
@@ -829,6 +897,35 @@
       }
     }
 
+    // Checkpoints activation
+    for (const cp of activeLevel.checkpoints) {
+      if (!cp.activated && rectsOverlap(player, { x: cp.x - 20, y: cp.y - 52, w: 40, h: 52 })) {
+        cp.activated = true;
+        activeLevel.spawn = { x: cp.x - player.w / 2, y: cp.y - player.h };
+        playTone(587.33, 0.22, "sine", 0.12);
+        setTimeout(() => playTone(880, 0.25, "sine", 0.1), 80);
+        spawnDust(cp.x, cp.y - 24, 14, "rgba(243, 212, 120, 0.95)");
+      }
+    }
+
+    // Update timed laser bridges
+    for (let i = activeLevel.bridges.length - 1; i >= 0; i--) {
+      const bridge = activeLevel.bridges[i];
+      if (bridge.timeRemaining !== undefined) {
+        bridge.timeRemaining -= dt;
+        if (bridge.timeRemaining <= 0) {
+          const conn = activeLevel.connections.find(
+            (c) => c.from === bridge.from && c.to === bridge.to
+          );
+          if (conn) conn.built = false;
+          activeLevel.bridges.splice(i, 1);
+          activeLevel.bridgesBuilt = Math.max(0, activeLevel.bridgesBuilt - 1);
+          updateHUD();
+          playTone(220, 0.2, "triangle", 0.08);
+        }
+      }
+    }
+
     // Check collision with swinging construction beams
     const playerCx = player.x + player.w / 2;
     const playerCy = player.y + player.h / 2;
@@ -998,6 +1095,8 @@
             activeLevel.bridges.push({
               x1: nA.x, y1: nA.y, x2: nB.x, y2: nB.y,
               from: connection.from, to: connection.to, animation: 0,
+              timeRemaining: connection.timeWindow,
+              maxTime: connection.timeWindow,
             });
             activeLevel.bridgesBuilt++;
             bridgeSuccessTimer = 2.6;
@@ -1430,6 +1529,46 @@
         ctx.textAlign = "center";
         ctx.fillText("!", block.x + block.w / 2, block.y + block.h / 2 + 6);
       }
+    }
+  }
+
+  function drawCheckpoints() {
+    if (!activeLevel || !activeLevel.checkpoints) return;
+    for (const cp of activeLevel.checkpoints) {
+      // Pedestal post
+      ctx.fillStyle = "#5c5042";
+      ctx.fillRect(cp.x - 4, cp.y - 38, 8, 38);
+      // Lantern / banner head
+      ctx.fillStyle = cp.activated ? "#ffd54f" : "#8c7c68";
+      ctx.beginPath();
+      ctx.arc(cp.x, cp.y - 42, 8, 0, Math.PI * 2);
+      ctx.fill();
+      if (cp.activated) {
+        ctx.strokeStyle = "rgba(255, 213, 79, 0.55)";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(cp.x, cp.y - 42, 13 + Math.sin(elapsedTime * 5) * 2, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+  }
+
+  function drawTimedBridgeTimers() {
+    if (!activeLevel) return;
+    for (const bridge of activeLevel.bridges) {
+      if (bridge.timeRemaining === undefined) continue;
+      const midX = (bridge.x1 + bridge.x2) / 2;
+      const midY = (bridge.y1 + bridge.y2) / 2 - 18;
+      const ratio = Math.max(0, bridge.timeRemaining / bridge.maxTime);
+      const urgent = bridge.timeRemaining < 3.0;
+
+      ctx.fillStyle = "rgba(20, 16, 12, 0.78)";
+      ctx.fillRect(midX - 24, midY - 8, 48, 16);
+      ctx.fillStyle = urgent ? "#ff6b4a" : "#ffd54f";
+      ctx.fillRect(midX - 22, midY - 6, 44 * ratio, 4);
+      ctx.font = "bold 10px Cinzel, serif";
+      ctx.textAlign = "center";
+      ctx.fillText(`${bridge.timeRemaining.toFixed(1)}s`, midX, midY + 6);
     }
   }
 
@@ -1961,6 +2100,8 @@
     drawNetworkBlueprints();
     drawPlatforms();
     drawMovingObjects();
+    drawCheckpoints();
+    drawTimedBridgeTimers();
     drawLaserBridges();
     drawPlasterZones();
     drawCompasses();
