@@ -362,20 +362,30 @@
         { x: 230, y: 255, collected: false },
       ],
       viaductNodes: [
+        { x: 150, y: 620, r: 22, activated: false, charge: 0 },
+        { x: 415, y: 460, r: 22, activated: false, charge: 0 },
         { x: 515, y: 460, r: 22, activated: false, charge: 0 },
         { x: 685, y: 460, r: 22, activated: false, charge: 0 },
+        { x: 785, y: 460, r: 22, activated: false, charge: 0 },
         { x: 1035, y: 300, r: 22, activated: false, charge: 0 },
+        { x: 1120, y: 300, r: 22, activated: false, charge: 0 },
         { x: 290, y: 300, r: 22, activated: false, charge: 0 },
+        { x: 185, y: 300, r: 22, activated: false, charge: 0 },
         { x: 600, y: 150, r: 22, activated: false, charge: 0 },
       ],
       connections: [
-        { from: 0, to: 1, timeWindow: 10.0 },
-        { from: 1, to: 2 },
-        { from: 2, to: 3, timeWindow: 9.5 },
-        { from: 3, to: 4 },
+        { from: 0, to: 1 },
+        { from: 1, to: 2, requiresBuilt: [0, 1] },
+        { from: 2, to: 3, requiresBuilt: [1, 2], timeWindow: 10.0 },
+        { from: 3, to: 4, requiresBuilt: [2, 3] },
+        { from: 4, to: 5, requiresBuilt: [3, 4] },
+        { from: 5, to: 6, requiresBuilt: [4, 5] },
+        { from: 5, to: 7, requiresBuilt: [5, 6], timeWindow: 9.5 },
+        { from: 7, to: 8, requiresBuilt: [5, 7] },
+        { from: 8, to: 9, requiresBuilt: [7, 8] },
       ],
       gates: [
-        { x: 570, y: 106, w: 60, h: 44, requiredConnections: [[0, 1], [2, 3], [3, 4]] },
+        { x: 570, y: 106, w: 60, h: 44, requiredConnections: [[8, 9]] },
       ],
       plasterZones: [
         { x: 415, y: 452, w: 70, h: 10, phase: "wet", timer: 2.5 },
@@ -1150,7 +1160,10 @@
           if (connection.built) continue;
           const nA = activeLevel.viaductNodes[connection.from];
           const nB = activeLevel.viaductNodes[connection.to];
+          const prereqMet = !connection.requiresBuilt ||
+            hasBuiltConnection(activeLevel, connection.requiresBuilt[0], connection.requiresBuilt[1]);
           if (
+            prereqMet &&
             nA.activated && nB.activated &&
             hitIndices.includes(connection.from) && hitIndices.includes(connection.to)
           ) {
