@@ -557,6 +557,56 @@
     ctx.fillRect(0, HEIGHT - 95, WIDTH, 95);
   }
 
+  function drawArchitecture() {
+    if (!activeLevel) return;
+
+    ctx.save();
+    // Background Renaissance stone arches
+    ctx.strokeStyle = "rgba(180, 160, 132, 0.16)";
+    ctx.lineWidth = 14;
+    for (let x = 140; x <= 1060; x += 230) {
+      ctx.beginPath();
+      ctx.arc(x, 420, 85, Math.PI, 0, false);
+      ctx.stroke();
+
+      // Arch pillars
+      ctx.fillStyle = "rgba(140, 124, 104, 0.14)";
+      ctx.fillRect(x - 92, 420, 14, 280);
+      ctx.fillRect(x + 78, 420, 14, 280);
+    }
+
+    // Decorative columns & wooden support beams under platforms
+    for (const p of activeLevel.platforms) {
+      if (p.type === "stone" && p.y < 600) {
+        // Classical stone columns beneath elevated stone scaffolds
+        const colW = 16;
+        const leftX = p.x + 14;
+        const rightX = p.x + p.w - 14 - colW;
+        const colTop = p.y + p.h;
+        const colH = HEIGHT - colTop;
+
+        for (const cx of [leftX, rightX]) {
+          ctx.fillStyle = "rgba(122, 108, 89, 0.55)";
+          ctx.fillRect(cx, colTop, colW, colH);
+          // Gilded capital
+          ctx.fillStyle = "rgba(212, 175, 55, 0.55)";
+          ctx.fillRect(cx - 3, colTop, colW + 6, 5);
+        }
+      } else if (p.type === "wood") {
+        // Diagonal wooden support beams
+        ctx.strokeStyle = "rgba(92, 56, 30, 0.7)";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(p.x + 16, p.y + p.h);
+        ctx.lineTo(p.x + 42, p.y + p.h + 32);
+        ctx.moveTo(p.x + p.w - 16, p.y + p.h);
+        ctx.lineTo(p.x + p.w - 42, p.y + p.h + 32);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
   function drawPlatforms() {
     if (!activeLevel) return;
 
@@ -660,35 +710,39 @@
     const cy = g.y + g.h / 2;
 
     ctx.save();
-    // Glowing beacon
+    // Glowing beacon behind exit door
     const pulse = 0.75 + Math.sin(elapsedTime * 3) * 0.25;
-    const beacon = ctx.createRadialGradient(cx, cy, 4, cx, cy, 52);
-    beacon.addColorStop(0, `rgba(243, 212, 120, ${0.45 * pulse})`);
+    const beacon = ctx.createRadialGradient(cx, cy, 4, cx, cy, 56);
+    beacon.addColorStop(0, `rgba(243, 212, 120, ${0.42 * pulse})`);
     beacon.addColorStop(1, "rgba(243, 212, 120, 0)");
     ctx.fillStyle = beacon;
     ctx.beginPath();
-    ctx.arc(cx, cy, 52, 0, Math.PI * 2);
+    ctx.arc(cx, cy, 56, 0, Math.PI * 2);
     ctx.fill();
 
-    // Stone pedestal base
-    ctx.fillStyle = "#7a6c59";
-    ctx.fillRect(g.x + 6, g.y + g.h - 14, g.w - 12, 14);
-    ctx.fillStyle = "#d4af37";
-    ctx.fillRect(g.x + 4, g.y + g.h - 16, g.w - 8, 3);
-
-    // Golden Theodolite / Keystone Crown
-    ctx.translate(cx, g.y + 24 + Math.sin(elapsedTime * 2.6) * 3);
-    ctx.fillStyle = "#f3d478";
-    ctx.strokeStyle = "#8a6614";
-    ctx.lineWidth = 1.5;
+    // Stone arch frame of the exit door
+    ctx.fillStyle = "#8c7c68";
+    ctx.fillRect(g.x - 4, g.y + 14, g.w + 8, g.h - 14);
     ctx.beginPath();
-    ctx.moveTo(0, -16);
-    ctx.lineTo(13, 2);
-    ctx.lineTo(0, 16);
-    ctx.lineTo(-13, 2);
-    ctx.closePath();
+    ctx.arc(cx, g.y + 14, (g.w + 8) / 2, Math.PI, 0, false);
     ctx.fill();
-    ctx.stroke();
+
+    // Warm glowing arched doorway
+    const doorGrad = ctx.createLinearGradient(0, g.y, 0, g.y + g.h);
+    doorGrad.addColorStop(0, "#f7df94");
+    doorGrad.addColorStop(1, "#b88628");
+    ctx.fillStyle = doorGrad;
+    ctx.fillRect(g.x + 4, g.y + 18, g.w - 8, g.h - 18);
+    ctx.beginPath();
+    ctx.arc(cx, g.y + 18, (g.w - 8) / 2, Math.PI, 0, false);
+    ctx.fill();
+
+    // Gilded door trim & threshold
+    ctx.strokeStyle = "#d4af37";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(g.x + 4, g.y + 18, g.w - 8, g.h - 18);
+    ctx.fillStyle = "#d4af37";
+    ctx.fillRect(g.x - 6, g.y + g.h - 4, g.w + 12, 4);
     ctx.restore();
   }
 
@@ -831,6 +885,7 @@
 
   function render() {
     drawBackground();
+    drawArchitecture();
     drawPlatforms();
     drawCompasses();
     drawGoal();
