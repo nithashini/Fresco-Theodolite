@@ -17,6 +17,7 @@
   const levelLabel = document.getElementById("levelLabel");
   const shardsLabel = document.getElementById("shardsLabel");
   const bridgesLabel = document.getElementById("bridgesLabel");
+  const livesLabel = document.getElementById("livesLabel");
   const timerLabel = document.getElementById("timerLabel");
   const overlayEyebrow = document.getElementById("overlayEyebrow");
   const overlayTitle = document.getElementById("overlayTitle");
@@ -64,6 +65,7 @@
   let bridgeFailedTimer = 0;
   let bridgeFailedText = "ALIGN LASER THROUGH BOTH NODES";
   let levelTimer = 0;
+  let lives = 3;
   let unlockedLevel = 0;
 
   // Lightweight Web Audio API sound effects
@@ -189,34 +191,35 @@
     },
     {
       name: "III. The Lantern Crown",
-      spawn: { x: 80, y: 560 },
+      spawn: { x: 70, y: 560 },
       goal: { x: 577, y: 86, w: 46, h: 64 },
       platforms: [
         { x: 30, y: 620, w: 150, h: 100, type: "stone" },
-        { x: 255, y: 555, w: 110, h: 22, type: "wood" },
-        { x: 110, y: 470, w: 120, h: 22, type: "unstable" },
-        { x: 300, y: 400, w: 130, h: 26, type: "stone" },
-        { x: 510, y: 450, w: 110, h: 22, type: "unstable" },
-        { x: 700, y: 390, w: 120, h: 22, type: "wood" },
-        { x: 900, y: 455, w: 150, h: 265, type: "stone" },
-        { x: 960, y: 345, w: 120, h: 22, type: "wood" },
-        { x: 770, y: 270, w: 130, h: 22, type: "wood" },
-        { x: 560, y: 220, w: 130, h: 22, type: "wood" },
-        { x: 340, y: 210, w: 130, h: 26, type: "stone" },
+        { x: 110, y: 460, w: 135, h: 26, type: "stone" },
+        // Central stone pier between Bridge 1 & Bridge 2
+        { x: 475, y: 460, w: 90, h: 26, type: "stone" },
+        // Eastern stone pier between Bridge 2 & Bridge 3
+        { x: 755, y: 460, w: 90, h: 26, type: "stone" },
+        // Far eastern ascent
+        { x: 1015, y: 460, w: 150, h: 260, type: "stone" },
+        { x: 840, y: 360, w: 120, h: 22, type: "unstable" },
+        { x: 640, y: 270, w: 120, h: 22, type: "unstable" },
         { x: 495, y: 150, w: 210, h: 32, type: "stone" },
       ],
       compasses: [
-        { x: 170, y: 425, collected: false },
-        { x: 975, y: 410, collected: false },
-        { x: 405, y: 165, collected: false },
+        { x: 360, y: 415, collected: false },
+        { x: 900, y: 315, collected: false },
+        { x: 700, y: 225, collected: false },
       ],
       viaductNodes: [
-        { x: 760, y: 260, r: 22, activated: false, charge: 0 },
-        { x: 980, y: 260, r: 22, activated: false, charge: 0 },
+        { x: 240, y: 460, r: 22, activated: false, charge: 0 },
+        { x: 520, y: 460, r: 22, activated: false, charge: 0 },
+        { x: 800, y: 460, r: 22, activated: false, charge: 0 },
+        { x: 1030, y: 460, r: 22, activated: false, charge: 0 },
       ],
       plasterZones: [
-        { x: 930, y: 447, w: 70, h: 10, phase: "wet", timer: 3.0 },
-        { x: 525, y: 142, w: 60, h: 10, phase: "warning", timer: 1.5 },
+        { x: 485, y: 452, w: 65, h: 10, phase: "wet", timer: 3.0 },
+        { x: 515, y: 142, w: 55, h: 10, phase: "warning", timer: 1.5 },
       ],
     },
   ];
@@ -268,6 +271,7 @@
     bridgeSuccessTimer = 0;
     bridgeFailedTimer = 0;
     levelTimer = 0;
+    lives = 3;
     updateTutorialUI();
     resetPlayer();
     updateHUD();
@@ -328,6 +332,7 @@
     const collected = activeLevel.compasses.filter((c) => c.collected).length;
     shardsLabel.textContent = `Compasses: ${collected} / ${activeLevel.compasses.length}`;
     bridgesLabel.textContent = `Bridges: ${activeLevel.bridgesBuilt} / ${activeLevel.totalBridges}`;
+    livesLabel.textContent = `Lives: ${lives}`;
     timerLabel.textContent = formatTime(levelTimer);
   }
 
@@ -426,6 +431,27 @@
       a.y < b.y + b.h &&
       a.y + a.h > b.y
     );
+  }
+
+  function loseLife() {
+    lives--;
+    updateHUD();
+    if (lives <= 0) {
+      gameState = "LEVEL_COMPLETE";
+      overlayEyebrow.textContent = "Scaffold Collapse";
+      overlayTitle.textContent = "Out of Lives";
+      overlayDesc.textContent = `You fell before completing ${activeLevel.name}.`;
+      nextLevelBtn.textContent = "Retry Level";
+      nextLevelBtn.onclick = () => {
+        levelOverlay.classList.add("hidden");
+        loadLevel(currentLevelIndex);
+        gameState = "PLAYING";
+        nextLevelBtn.onclick = null;
+      };
+      levelOverlay.classList.remove("hidden");
+    } else {
+      resetPlayer();
+    }
   }
 
   function update(dt) {
@@ -624,7 +650,7 @@
 
     // Chasm Respawn
     if (player.y > HEIGHT + 45) {
-      resetPlayer();
+      loseLife();
     }
 
     // Active Drying Lime Plaster Hazards
@@ -649,7 +675,7 @@
           }
           if (rectsOverlap(player, { x: z.x + 4, y: z.y - 4, w: z.w - 8, h: z.h + 4 })) {
             playTone(130, 0.25, "sawtooth", 0.14);
-            resetPlayer();
+            loseLife();
             break;
           }
           if (z.timer <= 0) {
