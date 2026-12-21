@@ -294,26 +294,33 @@
         { x: 790, y: 185, collected: false },
       ],
       viaductNodes: [
-        { x: 470, y: 510, r: 22, activated: false, charge: 0 },
+        { x: 150, y: 620, r: 22, activated: false, charge: 0 },
+        { x: 375, y: 510, r: 22, activated: false, charge: 0 },
+        { x: 475, y: 510, r: 22, activated: false, charge: 0 },
         { x: 865, y: 410, r: 22, activated: false, charge: 0 },
         { x: 965, y: 270, r: 22, activated: false, charge: 0 },
         { x: 660, y: 230, r: 22, activated: false, charge: 0 },
+        { x: 535, y: 230, r: 22, activated: false, charge: 0 },
         { x: 1045, y: 160, r: 22, activated: false, charge: 0 },
       ],
       connections: [
-        { from: 0, to: 1, timeWindow: 10.0 },
+        { from: 0, to: 1 },
         { from: 1, to: 2 },
-        { from: 2, to: 3, timeWindow: 9.0 },
-        { from: 3, to: 4, timeWindow: 8.5 },
+        { from: 2, to: 3, timeWindow: 10.0 },
+        { from: 3, to: 4 },
+        { from: 4, to: 5, timeWindow: 9.0 },
+        { from: 5, to: 6 },
+        { from: 6, to: 7, timeWindow: 8.5 },
       ],
       gates: [
-        { x: 900, y: 370, w: 24, h: 40, requiredConnections: [[0, 1]] },
-        { x: 1030, y: 116, w: 50, h: 44, requiredConnections: [[2, 3], [3, 4]] },
+        { x: 900, y: 370, w: 24, h: 40, requiredConnections: [[2, 3]] },
+        { x: 1030, y: 116, w: 50, h: 44, requiredConnections: [[4, 5], [6, 7]] },
       ],
       plasterZones: [
-        { x: 380, y: 502, w: 65, h: 10, phase: "wet", timer: 3.0 },
-        { x: 875, y: 402, w: 65, h: 10, phase: "warning", timer: 1.5 },
-        { x: 545, y: 222, w: 65, h: 10, phase: "wet", timer: 3.0 },
+        { x: 380, y: 502, w: 75, h: 10, phase: "wet", timer: 2.4 },
+        { x: 875, y: 402, w: 75, h: 10, phase: "warning", timer: 1.2 },
+        { x: 545, y: 222, w: 75, h: 10, phase: "wet", timer: 2.2 },
+        { x: 990, y: 262, w: 70, h: 10, phase: "warning", timer: 1.3 },
       ],
       movingPlatforms: [
         { startX: 550, startY: 485, endX: 645, endY: 485, w: 95, h: 20, speed: 70, pauseDuration: 0.9 },
@@ -326,6 +333,36 @@
       ],
       movingBlocks: [
         { startX: 985, startY: 215, endX: 1080, endY: 215, w: 50, h: 50, speed: 130, pauseDuration: 1.3, warningDuration: 0.75 },
+      ],
+    },
+    {
+      name: "V. The Celestial Apex",
+      spawn: { x: 70, y: 560 },
+      goal: { x: 577, y: 96, w: 46, h: 64 },
+      platforms: [
+        { x: 30, y: 620, w: 160, h: 100, type: "stone" },
+        { x: 250, y: 530, w: 120, h: 22, type: "wood" },
+        { x: 430, y: 440, w: 130, h: 26, type: "stone" },
+        { x: 640, y: 350, w: 120, h: 22, type: "unstable" },
+        { x: 820, y: 260, w: 140, h: 26, type: "stone" },
+        { x: 500, y: 160, w: 200, h: 32, type: "stone" },
+      ],
+      checkpoints: [
+        { x: 495, y: 440 },
+        { x: 890, y: 260 },
+      ],
+      compasses: [
+        { x: 310, y: 485, collected: false },
+        { x: 700, y: 305, collected: false },
+        { x: 600, y: 115, collected: false },
+      ],
+      viaductNodes: [
+        { x: 495, y: 440, r: 22, activated: false, charge: 0 },
+        { x: 835, y: 260, r: 22, activated: false, charge: 0 },
+        { x: 600, y: 160, r: 22, activated: false, charge: 0 },
+      ],
+      movingPlatforms: [
+        { startX: 600, startY: 220, endX: 730, endY: 220, w: 100, h: 20, speed: 75, pauseDuration: 0.9 },
       ],
     },
   ];
@@ -1129,7 +1166,9 @@
       tutorialStep = 4;
       updateTutorialUI();
       unlockedLevel = Math.max(unlockedLevel, currentLevelIndex + 1);
-      spawnDust(activeLevel.goal.x + 23, activeLevel.goal.y + 24, 28, "rgba(243, 212, 120, 0.95)");
+      spawnDust(activeLevel.goal.x + 23, activeLevel.goal.y + 24, 36, "rgba(243, 212, 120, 0.95)");
+      setTimeout(() => spawnDust(activeLevel.goal.x - 20, activeLevel.goal.y + 10, 22, "rgba(255, 235, 160, 0.95)"), 120);
+      setTimeout(() => spawnDust(activeLevel.goal.x + 66, activeLevel.goal.y + 10, 22, "rgba(255, 235, 160, 0.95)"), 240);
       playTone(659.25, 0.25, "sine", 0.12);
       setTimeout(() => playTone(783.99, 0.3, "sine", 0.12), 80);
       setTimeout(() => playTone(1046.5, 0.4, "sine", 0.12), 160);
