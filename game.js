@@ -191,9 +191,9 @@
       platforms: [
         { x: 30, y: 620, w: 150, h: 100, type: "stone" },
         { x: 255, y: 555, w: 110, h: 22, type: "wood" },
-        { x: 110, y: 470, w: 120, h: 22, type: "wood" },
+        { x: 110, y: 470, w: 120, h: 22, type: "unstable" },
         { x: 300, y: 400, w: 130, h: 26, type: "stone" },
-        { x: 510, y: 450, w: 110, h: 22, type: "wood" },
+        { x: 510, y: 450, w: 110, h: 22, type: "unstable" },
         { x: 700, y: 390, w: 120, h: 22, type: "wood" },
         { x: 900, y: 455, w: 150, h: 265, type: "stone" },
         { x: 960, y: 345, w: 120, h: 22, type: "wood" },
@@ -243,7 +243,12 @@
       name: template.name,
       spawn: { ...template.spawn },
       goal: { ...template.goal },
-      platforms: template.platforms.map((p) => ({ ...p })),
+      platforms: template.platforms.map((p) => ({
+        ...p,
+        triggered: false,
+        timer: 2.0,
+        collapsed: false,
+      })),
       compasses: template.compasses.map((c) => ({ ...c, collected: false })),
       viaductNodes: template.viaductNodes.map((n) => ({ ...n, activated: false, charge: 0 })),
       bridgesBuilt: 0,
@@ -543,6 +548,7 @@
     }
 
     for (const plat of activeLevel.platforms) {
+      if (plat.collapsed) continue;
       if (rectsOverlap(player, plat)) {
         if (player.vy > 0) {
           player.y = plat.y - player.h;
@@ -554,9 +560,27 @@
           }
           player.vy = 0;
           player.onGround = true;
+          if (plat.type === "unstable" && !plat.triggered) {
+            plat.triggered = true;
+            playTone(180, 0.12, "triangle", 0.1);
+          }
         } else if (player.vy < 0) {
           player.y = plat.y + plat.h;
           player.vy = 0;
+        }
+      }
+    }
+
+    // Update unstable floor tiles (2-second countdown)
+    for (const plat of activeLevel.platforms) {
+      if (plat.type === "unstable" && plat.triggered && !plat.collapsed) {
+        plat.timer -= dt;
+        if (plat.timer <= 0) {
+          plat.collapsed = true;
+          playTone(110, 0.28, "sawtooth", 0.14);
+          for (let sx = plat.x + 12; sx < plat.x + plat.w; sx += 18) {
+            spawnDust(sx, plat.y + plat.h / 2, 3, "rgba(140, 124, 104, 0.9)");
+          }
         }
       }
     }
@@ -853,6 +877,7 @@
     if (!activeLevel) return;
 
     for (const p of activeLevel.platforms) {
+      if (p.collapsed) continue;
       if (p.type === "stone") {
         // Carved limestone scaffold
         const grad = ctx.createLinearGradient(p.x, p.y, p.x, p.y + p.h);
@@ -904,6 +929,41 @@
         ctx.arc(p.x + 10, p.y + p.h / 2, 2.5, 0, Math.PI * 2);
         ctx.arc(p.x + p.w - 10, p.y + p.h / 2, 2.5, 0, Math.PI * 2);
         ctx.fill();
+      } else if (p.type === "unstable") {
+        const progress = p.triggered ? Math.min(1, 1 - p.timer / 2.0) : 0;
+        const shakeX = p.triggered ? (Math.random() - 0.5) * (2 + progress * 6) : 0;
+        const shakeY = p.triggered ? (Math.random() - 0.5) * (1 + progress * 3) : 0;
+        const px = p.x + shakeX;
+        const py = p.y + shakeY;
+
+        ctx.save();
+        // Color shifts from weathered stone to warning crimson-amber
+        const r = Math.round(148 + progress * 60);
+        const g = Math.round(128 - progress * 60);
+        const b = Math.round(104 - progress * 55);
+        ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+        ctx.fillRect(px, py, p.w, p.h);
+
+        ctx.strokeStyle = "#3a241e";
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(px, py, p.w, p.h);
+
+        // Cracks appear and deepen during countdown
+        if (progress > 0.05) {
+          ctx.strokeStyle = `rgba(30, 12, 10, ${0.45 + progress * 0.5})`;
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.moveTo(px + p.w * 0.25, py);
+          ctx.lineTo(px + p.w * 0.3, py + p.h * 0.55);
+          ctx.lineTo(px + p.w * 0.22, py + p.h);
+          if (progress > 0.45) {
+            ctx.moveTo(px + p.w * 0.65, py);
+            ctx.lineTo(px + p.w * 0.6, py + p.h * 0.6);
+            ctx.lineTo(px + p.w * 0.7, py + p.h);
+          }
+          ctx.stroke();
+        }
+        ctx.restore();
       } else if (p.type === "laser") {
         // Solid glowing golden laser viaduct bridge
         const pulse = 0.8 + Math.sin(elapsedTime * 5) * 0.2;
