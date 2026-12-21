@@ -16,6 +16,8 @@
   const replayBtn = document.getElementById("replayBtn");
   const levelLabel = document.getElementById("levelLabel");
   const shardsLabel = document.getElementById("shardsLabel");
+  const bridgesLabel = document.getElementById("bridgesLabel");
+  const timerLabel = document.getElementById("timerLabel");
   const overlayEyebrow = document.getElementById("overlayEyebrow");
   const overlayTitle = document.getElementById("overlayTitle");
   const overlayDesc = document.getElementById("overlayDesc");
@@ -60,6 +62,9 @@
   let alignedNode = null;
   let bridgeSuccessTimer = 0;
   let bridgeFailedTimer = 0;
+  let bridgeFailedText = "ALIGN LASER THROUGH BOTH NODES";
+  let levelTimer = 0;
+  let unlockedLevel = 0;
 
   // Lightweight Web Audio API sound effects
   let audioCtx = null;
@@ -156,24 +161,27 @@
       spawn: { x: 70, y: 560 },
       goal: { x: 1075, y: 120, w: 46, h: 64 },
       platforms: [
-        // Left side leading to the deep chasm
+        // Left side leading to first chasm
         { x: 20, y: 620, w: 180, h: 100, type: "stone" },
         { x: 160, y: 520, w: 140, h: 24, type: "wood" },
         { x: 190, y: 420, w: 145, h: 28, type: "stone" },
-        // Safe stone platform on the opposite side of the 420px chasm
-        { x: 750, y: 420, w: 190, h: 28, type: "stone" },
-        { x: 980, y: 340, w: 150, h: 24, type: "wood" },
-        { x: 800, y: 260, w: 140, h: 24, type: "wood" },
+        // Central stone pier between Bridge 1 and Bridge 2
+        { x: 585, y: 420, w: 90, h: 28, type: "stone" },
+        // Safe stone platform on the opposite side of Bridge 2
+        { x: 900, y: 420, w: 180, h: 28, type: "stone" },
+        { x: 980, y: 330, w: 150, h: 24, type: "wood" },
+        { x: 800, y: 255, w: 140, h: 24, type: "wood" },
         { x: 990, y: 184, w: 170, h: 34, type: "stone" },
       ],
       compasses: [
         { x: 230, y: 475, collected: false },
-        { x: 540, y: 375, collected: false },
-        { x: 870, y: 215, collected: false },
+        { x: 475, y: 375, collected: false },
+        { x: 870, y: 210, collected: false },
       ],
       viaductNodes: [
         { x: 330, y: 420, r: 22, activated: false, charge: 0 },
-        { x: 750, y: 420, r: 22, activated: false, charge: 0 },
+        { x: 630, y: 420, r: 22, activated: false, charge: 0 },
+        { x: 910, y: 420, r: 22, activated: false, charge: 0 },
       ],
     },
     {
@@ -238,12 +246,15 @@
       platforms: template.platforms.map((p) => ({ ...p })),
       compasses: template.compasses.map((c) => ({ ...c, collected: false })),
       viaductNodes: template.viaductNodes.map((n) => ({ ...n, activated: false, charge: 0 })),
-      bridgeFormed: false,
+      bridgesBuilt: 0,
+      totalBridges: template.viaductNodes.length - 1,
     };
     tutorialStep = index === 0 ? 0 : 4;
     theodoliteActive = false;
     alignedNode = null;
     bridgeSuccessTimer = 0;
+    bridgeFailedTimer = 0;
+    levelTimer = 0;
     updateTutorialUI();
     resetPlayer();
     updateHUD();
@@ -293,10 +304,18 @@
     spawnDust(player.x + player.w / 2, player.y + player.h, 10, "rgba(212, 175, 55, 0.75)");
   }
 
+  function formatTime(sec) {
+    const m = Math.floor(sec / 60);
+    const s = Math.floor(sec % 60);
+    return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  }
+
   function updateHUD() {
     levelLabel.textContent = activeLevel.name;
     const collected = activeLevel.compasses.filter((c) => c.collected).length;
     shardsLabel.textContent = `Compasses: ${collected} / ${activeLevel.compasses.length}`;
+    bridgesLabel.textContent = `Bridges: ${activeLevel.bridgesBuilt} / ${activeLevel.totalBridges}`;
+    timerLabel.textContent = formatTime(levelTimer);
   }
 
   // Input Listeners
@@ -420,6 +439,9 @@
     }
 
     if (gameState !== "PLAYING" || !activeLevel) return;
+
+    levelTimer += dt;
+    timerLabel.textContent = formatTime(levelTimer);
 
     // Horizontal Movement
     const moveDir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
@@ -600,7 +622,9 @@
       const uy = dy / len;
 
       let hitsCount = 0;
-      for (const node of activeLevel.viaductNodes) {
+      const hitIndices = [];
+      for (let i = 0; i < activeLevel.viaductNodes.length; i++) {
+        const node = activeLevel.viaductNodes[i];
         if (isAiming) {
           const tx = node.x - originX;
           const ty = node.y - originY;
@@ -610,6 +634,7 @@
           if (proj > 0 && perpDist <= node.r + 6) {
             alignedNode = node;
             hitsCount++;
+            hitIndices.push(i);
             if (!node.activated) {
               node.charge = Math.min(1, node.charge + dt * 2.0);
               if (node.charge >= 1) {
@@ -624,33 +649,50 @@
         }
       }
 
-      // Connect two activated nodes only when laser sight aligns with BOTH nodes
-      const [nA, nB] = activeLevel.viaductNodes;
-      if (!activeLevel.bridgeFormed && nA.activated && nB.activated && hitsCount === 2) {
-        activeLevel.bridgeFormed = true;
-        bridgeSuccessTimer = 2.6;
-        const minX = Math.min(nA.x, nB.x);
-        const maxX = Math.max(nA.x, nB.x);
-        activeLevel.platforms.push({
-          x: minX,
-          y: nA.y - 6,
-          w: maxX - minX,
-          h: 14,
-          type: "laser",
-        });
-        playTone(523.25, 0.25, "sine", 0.12);
-        setTimeout(() => playTone(659.25, 0.28, "sine", 0.12), 70);
-        setTimeout(() => playTone(783.99, 0.35, "sine", 0.12), 140);
-        for (let bx = minX; bx <= maxX; bx += 24) {
-          spawnDust(bx, nA.y, 4, "rgba(243, 212, 120, 0.95)");
+      // Sequential bridge connection: Bridge k connects node[k] -> node[k+1]
+      const k = activeLevel.bridgesBuilt;
+      if (k < activeLevel.totalBridges && isAiming) {
+        const nA = activeLevel.viaductNodes[k];
+        const nB = activeLevel.viaductNodes[k + 1];
+        const hitsA = hitIndices.includes(k);
+        const hitsB = hitIndices.includes(k + 1);
+
+        if (nA.activated && nB.activated && hitsA && hitsB) {
+          activeLevel.bridgesBuilt++;
+          bridgeSuccessTimer = 2.6;
+          updateHUD();
+          const minX = Math.min(nA.x, nB.x);
+          const maxX = Math.max(nA.x, nB.x);
+          activeLevel.platforms.push({
+            x: minX,
+            y: nA.y - 6,
+            w: maxX - minX,
+            h: 14,
+            type: "laser",
+          });
+          playTone(523.25, 0.25, "sine", 0.12);
+          setTimeout(() => playTone(659.25, 0.28, "sine", 0.12), 70);
+          setTimeout(() => playTone(783.99, 0.35, "sine", 0.12), 140);
+          for (let bx = minX; bx <= maxX; bx += 24) {
+            spawnDust(bx, nA.y, 4, "rgba(243, 212, 120, 0.95)");
+          }
+          if (currentLevelIndex === 0 && tutorialStep === 2) {
+            tutorialStep = 3;
+            updateTutorialUI();
+          }
+        } else if (
+          activeLevel.totalBridges > 1 &&
+          k === 0 &&
+          hitIndices.includes(1) &&
+          hitIndices.includes(2) &&
+          !hitsA
+        ) {
+          bridgeFailedText = "COMPLETE BRIDGE 1 FIRST";
+          bridgeFailedTimer = 0.3;
+        } else if (nA.activated && nB.activated && hitsCount === 1) {
+          bridgeFailedText = "ALIGN LASER THROUGH BOTH NODES";
+          bridgeFailedTimer = 0.25;
         }
-        if (currentLevelIndex === 0 && tutorialStep === 2) {
-          tutorialStep = 3;
-          updateTutorialUI();
-        }
-      } else if (!activeLevel.bridgeFormed && nA.activated && nB.activated && isAiming && hitsCount === 1) {
-        // Visual feedback for partial / failed alignment
-        bridgeFailedTimer = 0.25;
       }
     }
 
@@ -659,18 +701,26 @@
       gameState = "LEVEL_COMPLETE";
       tutorialStep = 4;
       updateTutorialUI();
+      unlockedLevel = Math.max(unlockedLevel, currentLevelIndex + 1);
+      spawnDust(activeLevel.goal.x + 23, activeLevel.goal.y + 24, 28, "rgba(243, 212, 120, 0.95)");
+      playTone(659.25, 0.25, "sine", 0.12);
+      setTimeout(() => playTone(783.99, 0.3, "sine", 0.12), 80);
+      setTimeout(() => playTone(1046.5, 0.4, "sine", 0.12), 160);
+
       const collected = activeLevel.compasses.filter((c) => c.collected).length;
       const total = activeLevel.compasses.length;
+      const timeBonus = Math.max(0, Math.round(600 - levelTimer * 5));
+      const score = collected * 250 + activeLevel.bridgesBuilt * 300 + timeBonus;
 
       if (currentLevelIndex + 1 < LEVELS.length) {
         overlayEyebrow.textContent = "Blueprint Complete";
         overlayTitle.textContent = activeLevel.name;
-        overlayDesc.textContent = `Keystone set! Compasses gathered: ${collected} / ${total}.`;
+        overlayDesc.textContent = `Score: ${score}  •  Time: ${formatTime(levelTimer)}  •  Compasses: ${collected}/${total}`;
         nextLevelBtn.textContent = "Continue";
       } else {
         overlayEyebrow.textContent = "Grand Cupola Finished";
         overlayTitle.textContent = "Master Architect";
-        overlayDesc.textContent = `You crowned the Renaissance dome! Compasses in final ascent: ${collected} / ${total}.`;
+        overlayDesc.textContent = `Final Score: ${score}  •  Time: ${formatTime(levelTimer)}  •  Compasses: ${collected}/${total}`;
         nextLevelBtn.textContent = "Play Again";
       }
       levelOverlay.classList.remove("hidden");
@@ -1146,7 +1196,7 @@
       ctx.fillStyle = "#ffb4a2";
       ctx.font = "bold 12px Cinzel, serif";
       ctx.textAlign = "center";
-      ctx.fillText("ALIGN LASER THROUGH BOTH NODES", WIDTH / 2, 139);
+      ctx.fillText(bridgeFailedText, WIDTH / 2, 139);
       ctx.restore();
     }
   }
