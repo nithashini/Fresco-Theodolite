@@ -336,33 +336,59 @@
       ],
     },
     {
-      name: "V. The Celestial Apex",
-      spawn: { x: 70, y: 560 },
-      goal: { x: 577, y: 96, w: 46, h: 64 },
+      name: "V. The Grand Dome",
+      spawn: { x: 60, y: 560 },
+      goal: { x: 577, y: 86, w: 46, h: 64 },
       platforms: [
-        { x: 30, y: 620, w: 160, h: 100, type: "stone" },
-        { x: 250, y: 530, w: 120, h: 22, type: "wood" },
-        { x: 430, y: 440, w: 130, h: 26, type: "stone" },
-        { x: 640, y: 350, w: 120, h: 22, type: "unstable" },
-        { x: 820, y: 260, w: 140, h: 26, type: "stone" },
-        { x: 500, y: 160, w: 200, h: 32, type: "stone" },
+        // Lower western & eastern piers
+        { x: 20, y: 620, w: 150, h: 100, type: "stone" },
+        { x: 230, y: 540, w: 110, h: 22, type: "unstable" },
+        { x: 400, y: 460, w: 130, h: 260, type: "stone" },
+        { x: 670, y: 460, w: 130, h: 260, type: "stone" },
+        { x: 870, y: 380, w: 120, h: 22, type: "wood" },
+        { x: 1020, y: 300, w: 140, h: 420, type: "stone" },
+        // Upper dome galleries
+        { x: 160, y: 300, w: 140, h: 26, type: "stone" },
+        { x: 500, y: 150, w: 200, h: 32, type: "stone" },
       ],
       checkpoints: [
-        { x: 495, y: 440 },
-        { x: 890, y: 260 },
+        { x: 465, y: 460 },
+        { x: 1090, y: 300 },
+        { x: 230, y: 300 },
       ],
       compasses: [
-        { x: 310, y: 485, collected: false },
-        { x: 700, y: 305, collected: false },
-        { x: 600, y: 115, collected: false },
+        { x: 285, y: 495, collected: false },
+        { x: 930, y: 335, collected: false },
+        { x: 230, y: 255, collected: false },
       ],
       viaductNodes: [
-        { x: 495, y: 440, r: 22, activated: false, charge: 0 },
-        { x: 835, y: 260, r: 22, activated: false, charge: 0 },
-        { x: 600, y: 160, r: 22, activated: false, charge: 0 },
+        { x: 515, y: 460, r: 22, activated: false, charge: 0 },
+        { x: 685, y: 460, r: 22, activated: false, charge: 0 },
+        { x: 1035, y: 300, r: 22, activated: false, charge: 0 },
+        { x: 290, y: 300, r: 22, activated: false, charge: 0 },
+        { x: 600, y: 150, r: 22, activated: false, charge: 0 },
+      ],
+      connections: [
+        { from: 0, to: 1, timeWindow: 10.0 },
+        { from: 1, to: 2 },
+        { from: 2, to: 3, timeWindow: 9.5 },
+        { from: 3, to: 4 },
+      ],
+      gates: [
+        { x: 570, y: 106, w: 60, h: 44, requiredConnections: [[0, 1], [2, 3], [3, 4]] },
+      ],
+      plasterZones: [
+        { x: 415, y: 452, w: 70, h: 10, phase: "wet", timer: 2.5 },
+        { x: 695, y: 452, w: 70, h: 10, phase: "warning", timer: 1.3 },
       ],
       movingPlatforms: [
-        { startX: 600, startY: 220, endX: 730, endY: 220, w: 100, h: 20, speed: 75, pauseDuration: 0.9 },
+        { startX: 780, startY: 240, endX: 920, endY: 240, w: 100, h: 20, speed: 75, pauseDuration: 0.9 },
+      ],
+      rotatingPlatforms: [
+        { cx: 590, cy: 310, radius: 55, w: 95, h: 20, angularSpeed: 1.35 },
+      ],
+      swingingBeams: [
+        { pivotX: 600, pivotY: 210, length: 130, maxAngle: 0.55, speed: 2.1, beamW: 36, beamH: 20 },
       ],
     },
   ];
@@ -1195,7 +1221,91 @@
 
   // ==================== RENDERING ====================
 
+  function drawGrandDomeBackground() {
+    const px = (player.x - WIDTH / 2) * 0.04;
+    const py = (player.y - HEIGHT / 2) * 0.02;
+
+    // Celestial Renaissance dome vault
+    const vault = ctx.createRadialGradient(WIDTH / 2 - px * 0.5, 90 - py * 0.5, 40, WIDTH / 2, HEIGHT / 2, 760);
+    vault.addColorStop(0, "#3b2c4a");
+    vault.addColorStop(0.35, "#1f1833");
+    vault.addColorStop(0.75, "#120e21");
+    vault.addColorStop(1, "#090710");
+    ctx.fillStyle = vault;
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+    // Volumetric sunbeams from the oculus
+    ctx.save();
+    for (let i = -2; i <= 2; i++) {
+      const beamX = WIDTH / 2 + i * 160 - px * 0.8 + Math.sin(elapsedTime * 0.4 + i) * 18;
+      const grad = ctx.createLinearGradient(WIDTH / 2 - px * 0.4, 0, beamX, HEIGHT);
+      grad.addColorStop(0, "rgba(255, 224, 140, 0.14)");
+      grad.addColorStop(1, "rgba(255, 224, 140, 0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(WIDTH / 2 - 45 - px * 0.4, 0);
+      ctx.lineTo(WIDTH / 2 + 45 - px * 0.4, 0);
+      ctx.lineTo(beamX + 120, HEIGHT);
+      ctx.lineTo(beamX - 120, HEIGHT);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Golden mosaic cupola rings (far parallax)
+    ctx.save();
+    ctx.strokeStyle = "rgba(212, 175, 55, 0.22)";
+    ctx.lineWidth = 2;
+    for (let r = 140; r <= 560; r += 85) {
+      ctx.beginPath();
+      ctx.arc(WIDTH / 2 - px * 0.4, 110 - py * 0.4, r, 0, Math.PI, false);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Massive receding Renaissance arches (mid parallax)
+    ctx.save();
+    ctx.strokeStyle = "rgba(180, 140, 80, 0.22)";
+    ctx.lineWidth = 10;
+    for (let i = 0; i < 5; i++) {
+      const ax = 120 + i * 240 - px * 1.1;
+      ctx.beginPath();
+      ctx.arc(ax, 360, 110, Math.PI, 0, false);
+      ctx.stroke();
+      ctx.fillStyle = "rgba(45, 34, 52, 0.45)";
+      ctx.fillRect(ax - 115, 360, 14, HEIGHT - 360);
+      ctx.fillRect(ax + 101, 360, 14, HEIGHT - 360);
+    }
+    ctx.restore();
+
+    // Pulsing golden sconces
+    const glow = 0.5 + 0.5 * Math.sin(elapsedTime * 3.2);
+    for (let i = 0; i < 4; i++) {
+      const lx = 240 + i * 240 - px * 1.1;
+      const ly = 370;
+      const rad = ctx.createRadialGradient(lx, ly, 2, lx, ly, 36 + glow * 10);
+      rad.addColorStop(0, "rgba(255, 220, 120, 0.7)");
+      rad.addColorStop(1, "rgba(255, 180, 60, 0)");
+      ctx.fillStyle = rad;
+      ctx.beginPath();
+      ctx.arc(lx, ly, 46, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Floating dust motes
+    for (const m of ambientMotes) {
+      ctx.fillStyle = `rgba(255, 228, 160, ${m.alpha * 1.25})`;
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, m.r * 1.15, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
   function drawBackground() {
+    if (currentLevelIndex === 4) {
+      drawGrandDomeBackground();
+      return;
+    }
     // Warm Tuscan twilight sky
     const sky = ctx.createLinearGradient(0, 0, 0, HEIGHT);
     sky.addColorStop(0, "#191526");
