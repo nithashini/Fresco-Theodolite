@@ -96,6 +96,19 @@
   let particles = [];
   let ambientMotes = [];
 
+  let musicStarted = false;
+  function startMusic() {
+    if (musicStarted) return;
+    musicStarted = true;
+    const notes = [220, 261.63, 329.63, 392.0, 329.63, 261.63];
+    let step = 0;
+    setInterval(() => {
+      if (gameState !== "PLAYING") return;
+      playTone(notes[step % notes.length], 0.9, "sine", 0.025);
+      step++;
+    }, 950);
+  }
+
   function initAmbientMotes() {
     ambientMotes = [];
     for (let i = 0; i < 42; i++) {
@@ -1327,9 +1340,11 @@
         overlayDesc.textContent = `Score: ${score}  •  Time: ${formatTime(levelTimer)}  •  Compasses: ${collected}/${total}`;
         nextLevelBtn.textContent = "Continue";
       } else {
-        overlayEyebrow.textContent = "Grand Cupola Finished";
-        overlayTitle.textContent = "Master Architect";
-        overlayDesc.textContent = `Final Score: ${score}  •  Time: ${formatTime(levelTimer)}  •  Compasses: ${collected}/${total}`;
+        overlayEyebrow.textContent = "The Plaster Guardian Defeated";
+        overlayTitle.textContent = "Master Architect of the Grand Dome";
+        overlayDesc.textContent = `Final Score: ${score}  •  Time: ${formatTime(levelTimer)}  •  Compasses: ${collected}/${total}  •  Credits: Fresco Theodolite (HTML5 Canvas)`;
+        nextLevelBtn.textContent = "Play Again";
+      }
         nextLevelBtn.textContent = "Play Again";
       }
       levelOverlay.classList.remove("hidden");
