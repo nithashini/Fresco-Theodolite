@@ -582,7 +582,12 @@
     // Update unstable floor tiles (2-second countdown)
     for (const plat of activeLevel.platforms) {
       if (plat.type === "unstable" && plat.triggered && !plat.collapsed) {
+        const prevHalf = Math.ceil(plat.timer * 2);
         plat.timer -= dt;
+        const currHalf = Math.ceil(plat.timer * 2);
+        if (currHalf < prevHalf && plat.timer > 0) {
+          playTone(340, 0.06, "triangle", 0.07);
+        }
         if (plat.timer <= 0) {
           plat.collapsed = true;
           playTone(110, 0.28, "sawtooth", 0.14);
@@ -1004,6 +1009,13 @@
           }
           ctx.stroke();
         }
+        // Countdown indicator above triggered unstable tile
+        if (p.triggered) {
+          ctx.fillStyle = "#ffb4a2";
+          ctx.font = "bold 12px Cinzel, serif";
+          ctx.textAlign = "center";
+          ctx.fillText(`${Math.max(0, p.timer).toFixed(1)}s`, px + p.w / 2, py - 6);
+        }
         ctx.restore();
       } else if (p.type === "laser") {
         // Solid glowing golden laser viaduct bridge
@@ -1015,6 +1027,13 @@
         ctx.fillRect(p.x, p.y, p.w, p.h);
         ctx.fillStyle = "#fff8dc";
         ctx.fillRect(p.x, p.y + 3, p.w, p.h - 6);
+        // Countdown indicator above triggered unstable tile
+        if (p.triggered) {
+          ctx.fillStyle = "#ffb4a2";
+          ctx.font = "bold 12px Cinzel, serif";
+          ctx.textAlign = "center";
+          ctx.fillText(`${Math.max(0, p.timer).toFixed(1)}s`, px + p.w / 2, py - 6);
+        }
         ctx.restore();
       }
     }
