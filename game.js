@@ -183,6 +183,9 @@
         { x: 630, y: 420, r: 22, activated: false, charge: 0 },
         { x: 910, y: 420, r: 22, activated: false, charge: 0 },
       ],
+      plasterZones: [
+        { x: 945, y: 412, w: 70, h: 10, phase: "wet", timer: 3.0 },
+      ],
     },
     {
       name: "III. The Lantern Crown",
@@ -210,6 +213,10 @@
       viaductNodes: [
         { x: 760, y: 260, r: 22, activated: false, charge: 0 },
         { x: 980, y: 260, r: 22, activated: false, charge: 0 },
+      ],
+      plasterZones: [
+        { x: 930, y: 447, w: 70, h: 10, phase: "wet", timer: 3.0 },
+        { x: 525, y: 142, w: 60, h: 10, phase: "warning", timer: 1.5 },
       ],
     },
   ];
@@ -251,6 +258,7 @@
       })),
       compasses: template.compasses.map((c) => ({ ...c, collected: false })),
       viaductNodes: template.viaductNodes.map((n) => ({ ...n, activated: false, charge: 0 })),
+      plasterZones: (template.plasterZones || []).map((z) => ({ ...z })),
       bridgesBuilt: 0,
       totalBridges: template.viaductNodes.length - 1,
     };
@@ -612,6 +620,39 @@
     // Chasm Respawn
     if (player.y > HEIGHT + 45) {
       resetPlayer();
+    }
+
+    // Active Drying Lime Plaster Hazards
+    if (activeLevel.plasterZones) {
+      for (const z of activeLevel.plasterZones) {
+        z.timer -= dt;
+        if (z.phase === "wet" && z.timer <= 0) {
+          z.phase = "warning";
+          z.timer = 1.5;
+        } else if (z.phase === "warning") {
+          if (Math.random() < dt * 8) {
+            spawnDust(z.x + Math.random() * z.w, z.y, 1, "rgba(255, 255, 255, 0.7)");
+          }
+          if (z.timer <= 0) {
+            z.phase = "active";
+            z.timer = 2.5;
+            spawnDust(z.x + z.w / 2, z.y, 8, "rgba(255, 255, 255, 0.85)");
+          }
+        } else if (z.phase === "active") {
+          if (Math.random() < dt * 6) {
+            spawnDust(z.x + Math.random() * z.w, z.y, 1, "rgba(255, 255, 255, 0.85)");
+          }
+          if (rectsOverlap(player, { x: z.x + 4, y: z.y - 4, w: z.w - 8, h: z.h + 4 })) {
+            playTone(130, 0.25, "sawtooth", 0.14);
+            resetPlayer();
+            break;
+          }
+          if (z.timer <= 0) {
+            z.phase = "wet";
+            z.timer = 3.0;
+          }
+        }
+      }
     }
 
     // Collect Compasses
@@ -1313,10 +1354,61 @@
     ctx.restore();
   }
 
+  function drawPlasterZones() {
+    if (!activeLevel || !activeLevel.plasterZones) return;
+    for (const z of activeLevel.plasterZones) {
+      ctx.save();
+      if (z.phase === "wet") {
+        ctx.fillStyle = "rgba(235, 232, 224, 0.45)";
+        ctx.fillRect(z.x, z.y, z.w, z.h);
+      } else if (z.phase === "warning") {
+        const pulse = 0.5 + Math.sin(elapsedTime * 14) * 0.4;
+        ctx.fillStyle = `rgba(245, 220, 180, ${0.5 + pulse * 0.3})`;
+        ctx.fillRect(z.x, z.y, z.w, z.h);
+        ctx.strokeStyle = "#f3d478";
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(z.x, z.y, z.w, z.h);
+
+        // Drying progress bar
+        const pct = 1 - z.timer / 1.5;
+        ctx.fillStyle = "rgba(20, 16, 24, 0.75)";
+        ctx.fillRect(z.x, z.y - 10, z.w, 4);
+        ctx.fillStyle = "#f3d478";
+        ctx.fillRect(z.x, z.y - 10, z.w * pct, 4);
+      } else if (z.phase === "active") {
+        // Hardened caustic lime plaster with cracks
+        ctx.fillStyle = "#f5f2eb";
+        ctx.fillRect(z.x, z.y - 2, z.w, z.h + 2);
+        ctx.strokeStyle = "#ff6b4a";
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(z.x, z.y - 2, z.w, z.h + 2);
+
+        // Cracks
+        ctx.strokeStyle = "rgba(90, 40, 35, 0.65)";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(z.x + z.w * 0.2, z.y - 2);
+        ctx.lineTo(z.x + z.w * 0.35, z.y + z.h);
+        ctx.moveTo(z.x + z.w * 0.7, z.y - 2);
+        ctx.lineTo(z.x + z.w * 0.6, z.y + z.h);
+        ctx.stroke();
+
+        // Active timer bar
+        const pct = z.timer / 2.5;
+        ctx.fillStyle = "rgba(20, 16, 24, 0.75)";
+        ctx.fillRect(z.x, z.y - 10, z.w, 4);
+        ctx.fillStyle = "#ff6b4a";
+        ctx.fillRect(z.x, z.y - 10, z.w * pct, 4);
+      }
+      ctx.restore();
+    }
+  }
+
   function render() {
     drawBackground();
     drawArchitecture();
     drawPlatforms();
+    drawPlasterZones();
     drawCompasses();
     drawTargetNode();
     drawGoal();
